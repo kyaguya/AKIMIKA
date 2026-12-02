@@ -1,19 +1,27 @@
 from fastapi.testclient import TestClient
+from app.core.api.v1.approvals import get_workspace_root
 from app.db.connection import get_db, init_db
 from app.main import create_app
 
 
 def test_full_security_and_api_flow(tmp_path):
     test_db = tmp_path / "e2e_mika.db"
+    test_ws = tmp_path / "e2e_ws"
     init_db(test_db)
+
+    # Siapkan file target di dalam sandbox workspace sebelum diuji hapus
+    target_file = test_ws / "temp" / "notes.txt"
+    target_file.parent.mkdir(parents=True, exist_ok=True)
+    target_file.write_text("catatan sementara", encoding="utf-8")
 
     app = create_app()
 
-    # Arahkan semua endpoint FastAPI agar memakai database sementara (test_db)
+    # Arahkan semua endpoint FastAPI agar memakai database & workspace sementara
     def override_get_db():
         yield from get_db(test_db)
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_workspace_root] = lambda: test_ws
     client = TestClient(app)
 
     # 1. Setup akun awal & Login
@@ -75,7 +83,7 @@ def test_full_security_and_api_flow(tmp_path):
     )
     assert tampered.status_code == 403
 
-    # 8. Eksekusi dengan parameter asli -> wajib berhasil (200)
+    # 8. Eksekusi dengan parameter asli -> wajib berhasil (200) & file benar-benar terhapus
     exec_ok = client.post(
         f"/api/v1/approvals/{approval_id}/execute",
         json={"action": "delete_file", "params": {"path": "temp/notes.txt"}},
@@ -83,6 +91,7 @@ def test_full_security_and_api_flow(tmp_path):
     )
     assert exec_ok.status_code == 200
     assert exec_ok.json()["status"] == "executed"
+    assert not target_file.exists()
 
     # 9. Replay eksekusi dengan tiket yang sama -> wajib ditolak (403)
     replay = client.post(

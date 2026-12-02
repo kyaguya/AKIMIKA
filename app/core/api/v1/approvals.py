@@ -1,12 +1,18 @@
 import sqlite3
+from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from app.core.permissions import consume_approval, create_approval
 from app.core.session import require_csrf
+from app.core.tools import DEFAULT_WORKSPACE, TOOL_REGISTRY, ToolExecutionError, execute_tool
 from app.db.connection import get_db
 
 router = APIRouter()
+
+
+def get_workspace_root() -> Path:
+    return DEFAULT_WORKSPACE
 
 
 class ApprovalRequestBody(BaseModel):
@@ -26,6 +32,12 @@ def request_approval(
     session: sqlite3.Row = Depends(require_csrf),
     conn: sqlite3.Connection = Depends(get_db),
 ):
+    if body.action not in TOOL_REGISTRY:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Action '{body.action}' tidak didukung.",
+        )
+
     approval_id = create_approval(
         conn=conn,
         action=body.action,
@@ -41,6 +53,7 @@ def execute_approved_action(
     body: ApprovalExecuteBody,
     session: sqlite3.Row = Depends(require_csrf),
     conn: sqlite3.Connection = Depends(get_db),
+    workspace_root: Path = Depends(get_workspace_root),
 ):
     if not consume_approval(conn, approval_id, body.action, body.params):
         raise HTTPException(
@@ -48,9 +61,14 @@ def execute_approved_action(
             detail="Persetujuan tidak valid, kedaluwarsa, parameter berubah, atau sudah digunakan.",
         )
 
-    # Di sini nantinya handler eksekusi tool asli dipanggil setelah gerbang izin lolos
+    try:
+        result = execute_tool(body.action, body.params, workspace_root=workspace_root)
+    except ToolExecutionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     return {
         "status": "executed",
         "approval_id": approval_id,
         "action": body.action,
+        "result": result,
     }
