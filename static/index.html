@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mika Control Panel</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <h1>Mika Control Panel</h1>
+  <div id="log">Status: Belum login</div>
+
+  <div class="card">
+    <h2>1. Setup & Login</h2>
+    <div class="row">
+      <input id="username" placeholder="Username (misal: admin)" value="admin" />
+      <input id="password" type="password" placeholder="Password" />
+    </div>
+    <div class="row">
+      <button id="btnSetup">Setup Akun Baru</button>
+      <button id="btnLogin">Login</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Memory Manager</h2>
+    <textarea id="memContent" rows="2" placeholder="Tulis catatan memori..."></textarea>
+    <div class="row">
+      <select id="memScope">
+        <option value="short_term">short_term</option>
+        <option value="long_term">long_term</option>
+      </select>
+      <button id="btnSaveMem">Simpan Memori</button>
+      <button id="btnRefreshMem">Refresh Daftar</button>
+    </div>
+    <div id="memList"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Sandbox Tool & Approval Gate</h2>
+    <div class="row">
+      <select id="toolAction">
+        <option value="write_file">write_file</option>
+        <option value="read_file">read_file</option>
+        <option value="delete_file">delete_file</option>
+      </select>
+      <input id="toolPath" placeholder="Path di workspace (misal: catatan.txt)" value="catatan.txt" />
+    </div>
+    <textarea id="toolContent" rows="2" placeholder="Isi file (khusus write_file)..."></textarea>
+    <button id="btnReqApproval">Ajukan Tiket Approval</button>
+    <div id="approvalList"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

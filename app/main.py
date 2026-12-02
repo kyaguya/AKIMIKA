@@ -1,6 +1,9 @@
 import sqlite3
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from app.core.api.v1 import approvals, auth, health, memory
 from app.core.config import settings
 from app.core.memory import purge_expired_memories
@@ -8,6 +11,8 @@ from app.core.rate_limit import purge_old_login_attempts
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.session import purge_expired_sessions
 from app.db.connection import DB_PATH, init_db
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 @asynccontextmanager
@@ -32,6 +37,14 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(memory.router, prefix="/api/v1")
     app.include_router(approvals.router, prefix="/api/v1")
+
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard():
+        return FileResponse(STATIC_DIR / "index.html")
+
     return app
 
 
