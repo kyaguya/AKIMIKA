@@ -1,8 +1,19 @@
-from fastapi import HTTPException, Depends
+import sqlite3
+from fastapi import Depends, HTTPException
+from app.core.permissions import consume_approval
+from app.db.connection import get_db
 
-def require_approval(action: str):
-    def dependency(approval_id: str, params: dict, conn=Depends(...)):
-        #if not consume_approval(conn, approval_id, action, params):
-            raise HTTPException(status_code=403, detail="Approval tidak valid, sudah dipakai, atau sudah kedaluwarsa.")
-        #return True
-    return dependency
+
+def require_approval(
+    approval_id: str,
+    action: str,
+    params: dict,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> bool:
+    """Dependency/helper untuk memverifikasi tiket persetujuan sekali pakai sebelum aksi dijalankan."""
+    if not consume_approval(conn, approval_id, action, params):
+        raise HTTPException(
+            status_code=403,
+            detail="Tiket persetujuan tidak valid, kedaluwarsa, atau sudah digunakan.",
+        )
+    return True
