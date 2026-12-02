@@ -4,7 +4,9 @@ from fastapi import FastAPI
 from app.core.api.v1 import approvals, auth, health, memory
 from app.core.config import settings
 from app.core.memory import purge_expired_memories
+from app.core.rate_limit import purge_old_login_attempts
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.core.session import purge_expired_sessions
 from app.db.connection import DB_PATH, init_db
 
 
@@ -13,6 +15,8 @@ async def lifespan(app: FastAPI):
     init_db()
     with sqlite3.connect(DB_PATH) as conn:
         purge_expired_memories(conn)
+        purge_expired_sessions(conn)
+        purge_old_login_attempts(conn)
     yield
 
 

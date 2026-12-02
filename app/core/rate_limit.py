@@ -22,3 +22,13 @@ def is_locked_out(conn: sqlite3.Connection, username: str) -> bool:
         (username, window_start),
     ).fetchone()
     return row[0] >= MAX_ATTEMPTS
+
+def purge_old_login_attempts(conn: sqlite3.Connection) -> int:
+    """Hapus catatan percobaan login yang sudah melewati batas window."""
+    window_start = (datetime.now(timezone.utc) - timedelta(minutes=WINDOW_MINUTES)).isoformat()
+    cursor = conn.execute(
+        "DELETE FROM login_attempts WHERE attempted_at <= ?",
+        (window_start,),
+    )
+    conn.commit()
+    return cursor.rowcount

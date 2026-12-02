@@ -1,9 +1,11 @@
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import Cookie, Depends, Header, HTTPException
 from app.core.csrf import generate_csrf_token, validate_csrf_token
 from app.db.connection import get_db
+
+SESSION_TTL_SECONDS = 86400  # 24 jam
 
 
 def create_session(conn: sqlite3.Connection, user_id: int) -> tuple[str, str]:
@@ -25,21 +27,42 @@ def delete_session(conn: sqlite3.Connection, session_id: str) -> None:
     conn.commit()
 
 
+def purge_expired_sessions(
+    conn: sqlite3.Connection,
+    ttl_seconds: int = SESSION_TTL_SECONDS,
+) -> int:
+    """Hapus sesi yang umurnya sudah melewati batas TTL berdasarkan created_at."""
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
+    cursor = conn.execute(
+        "DELETE FROM sessions WHERE created_at <= ?",
+        (cutoff_iso,),
+    )
+    conn.commit()
+    return cursor.rowcount
+
+
 def get_current_session(
     session_id: str | None = Cookie(default=None),
     conn: sqlite3.Connection = Depends(get_db),
+    ttl_seconds: int = SESSION_TTL_SECONDS,
 ) -> sqlite3.Row:
-    """Dependency untuk memvalidasi apakah user sedang login."""
+    """Dependency untuk memvalidasi apakah user sedang login dan sesi belum kedaluwarsa."""
     if not session_id:
         raise HTTPException(status_code=401, detail="Belum login.")
 
     row = conn.execute(
-        "SELECT id, user_id, csrf_token FROM sessions WHERE id = ?",
+        "SELECT id, user_id, csrf_token, created_at FROM sessions WHERE id = ?",
         (session_id,),
     ).fetchone()
 
     if row is None:
         raise HTTPException(status_code=401, detail="Sesi tidak valid atau sudah berakhir.")
+
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
+    if row["created_at"] <= cutoff_iso:
+        delete_session(conn, session_id)
+        raise HTTPException(status_code=401, detail="Sesi sudah kedaluwarsa, silakan login ulang.")
+
     return row
 
 
