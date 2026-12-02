@@ -25,3 +25,21 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     attempted_at TEXT NOT NULL,
     success INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    action TEXT NOT NULL,
+    target_fingerprint TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',  -- 'pending' | 'consumed'
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS memory (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,          -- 'short_term' | 'long_term'
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT              -- NULL untuk long_term
+);

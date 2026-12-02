@@ -1,22 +1,20 @@
 from fastapi import FastAPI
+from app.core.api.v1 import auth, health
 from app.core.config import settings
 from app.core.security_headers import SecurityHeadersMiddleware
-from app.core.api.v1 import health
+from app.db.connection import init_db
 
 
 def create_app() -> FastAPI:
-    is_dev = settings.env.lower() == "dev"
+    init_db()  # Pastikan tabel SQLite selalu siap saat app start
 
-    app = FastAPI(
-        title="Mika Local Security Core",
-        docs_url="/docs" if is_dev else None,
-        redoc_url="/redoc" if is_dev else None,
-        openapi_url="/openapi.json" if is_dev else None,
-    )
+    docs_url = "/docs" if settings.env == "dev" else None
+    redoc_url = "/redoc" if settings.env == "dev" else None
 
+    app = FastAPI(docs_url=docs_url, redoc_url=redoc_url)
     app.add_middleware(SecurityHeadersMiddleware)
-    app.include_router(health.router, prefix="/api/v1", tags=["Health"])
-
+    app.include_router(health.router, prefix="/api/v1")
+    app.include_router(auth.router, prefix="/api/v1")
     return app
 
 

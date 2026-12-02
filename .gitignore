@@ -1,7 +1,20 @@
+# Virtual environment & Python cache
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
-.env
+
+# Database SQLite lokal
 *.db
-*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Audit logs & file log lainnya
+logs/
+*.jsonl
+*.log
+
+# File environment rahasia
+.env
+.env.*

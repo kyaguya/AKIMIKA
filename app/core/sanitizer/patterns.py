@@ -1,7 +1,5 @@
 import re
 
-# Setiap pola di sini mewakili SATU bentuk secret yang dikenal.
-# Tambahkan pola baru di sini kalau kamu menemukan bentuk lain.
 SECRET_PATTERNS: dict[str, re.Pattern] = {
     "aws_access_key": re.compile(r"AKIA[0-9A-Z]{16}"),
     "pem_private_key": re.compile(r"-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----"),
