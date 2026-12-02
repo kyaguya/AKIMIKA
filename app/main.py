@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from app.core.api.v1 import approvals, auth, health, memory
+from app.core.api.v1 import approvals, auth, chat, health, memory
 from app.core.config import settings
 from app.core.memory import purge_expired_memories
 from app.core.rate_limit import purge_old_login_attempts
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(memory.router, prefix="/api/v1")
     app.include_router(approvals.router, prefix="/api/v1")
+    app.include_router(chat.router, prefix="/api/v1")
 
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
