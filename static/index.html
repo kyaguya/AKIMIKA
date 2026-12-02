@@ -23,7 +23,23 @@
   </div>
 
   <div class="card">
-    <h2>2. Memory Manager</h2>
+    <h2>2. Chat dengan Mika</h2>
+    <div id="chatBox" class="chat-box"></div>
+    <textarea id="chatInput" rows="2" placeholder="Tanya sesuatu atau suruh Mika buat/baca file di workspace..."></textarea>
+    <div class="row align-center">
+      <select id="chatProvider">
+        <option value="local">Local LLM (Ollama)</option>
+        <option value="teacher">Teacher API (Eksternal)</option>
+      </select>
+      <label class="checkbox-label">
+        <input type="checkbox" id="collectTraining" /> Simpan ke Training Dataset
+      </label>
+      <button id="btnSendChat">Kirim</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Memory Manager</h2>
     <textarea id="memContent" rows="2" placeholder="Tulis catatan memori..."></textarea>
     <div class="row">
       <select id="memScope">
@@ -37,7 +53,7 @@
   </div>
 
   <div class="card">
-    <h2>3. Sandbox Tool & Approval Gate</h2>
+    <h2>4. Sandbox Tool & Approval Gate</h2>
     <div class="row">
       <select id="toolAction">
         <option value="write_file">write_file</option>
