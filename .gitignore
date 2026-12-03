@@ -1,20 +1,38 @@
-# Virtual environment & Python cache
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-
-# Database SQLite lokal
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
-
-# Audit logs & file log lainnya
-logs/
-*.jsonl
-*.log
-
-# File environment rahasia
+# Environment & Secrets
 .env
 .env.*
+!.env.example
+
+# Python Bytecode & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Testing & Coverage Artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local SQLite Database & WAL Mode Sidecar Files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Runtime Logs & Training Dataset
+logs/
+*.log
+*.jsonl
+
+# Local Sandbox Workspace
+workspace/
+
+# IDE & OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

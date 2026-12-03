@@ -60,3 +60,23 @@ def consume_approval(
     )
     conn.commit()
     return cursor.rowcount == 1
+
+def reject_approval(
+    conn: sqlite3.Connection,
+    approval_id: str,
+    user_id: str = "default_user",
+    session_id: str = "default_session",
+) -> bool:
+    """Tolak atau cabut tiket berstatus 'pending' secara atomik milik sesi aktif."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cursor = conn.execute(
+        """UPDATE approvals
+           SET status = 'rejected', consumed_at = ?
+           WHERE id = ?
+             AND user_id = ?
+             AND session_id = ?
+             AND status = 'pending'""",
+        (now_iso, approval_id, str(user_id), str(session_id)),
+    )
+    conn.commit()
+    return cursor.rowcount == 1

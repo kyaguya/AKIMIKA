@@ -207,3 +207,35 @@ def test_approval_tampering_substitution_expiry_and_session_binding(
         == 401
     )
     assert sample.exists()
+
+def test_app_02_and_10_explicit_rejection_prevents_execution(
+    client: TestClient,
+    isolated_env: dict[str, Path],
+):
+    """APP-02 & APP-10: Tiket yang ditolak/dicabut lewat /reject berubah status menjadi rejected dan gagal dieksekusi."""
+    _, csrf = _setup_and_login(client)
+    headers = {"X-CSRF-Token": csrf}
+
+    target = isolated_env["workspace_path"] / "keep_me.txt"
+    target.write_text("file dilindungi", encoding="utf-8")
+
+    req = client.post(
+        "/api/v1/approvals",
+        json={"action": "delete_file", "params": {"path": "keep_me.txt"}},
+        headers=headers,
+    )
+    approval_id = req.json()["approval_id"]
+
+    # Tolak tiket secara eksplisit
+    rej = client.post(f"/api/v1/approvals/{approval_id}/reject", headers=headers)
+    assert rej.status_code == 200
+    assert rej.json()["status"] == "rejected"
+
+    # Coba eksekusi tiket yang sudah ditolak -> wajib 403 & file tetap ada
+    exec_res = client.post(
+        f"/api/v1/approvals/{approval_id}/execute",
+        json={"action": "delete_file", "params": {"path": "keep_me.txt"}},
+        headers=headers,
+    )
+    assert exec_res.status_code == 403
+    assert target.exists()

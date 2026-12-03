@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from app.core.audit import DEFAULT_AUDIT_LOG, write_audit_event
-from app.core.permissions import consume_approval, create_approval
+from app.core.permissions import consume_approval, create_approval, reject_approval
 from app.core.session import require_csrf
 from app.core.tools import DEFAULT_WORKSPACE, TOOL_REGISTRY, ToolExecutionError, execute_tool
 from app.db.connection import get_db
@@ -144,3 +144,37 @@ def execute_approved_action(
         "action": body.action,
         "result": result,
     }
+
+@router.post("/approvals/{approval_id}/reject")
+def reject_pending_action(
+    approval_id: str,
+    session: sqlite3.Row = Depends(require_csrf),
+    conn: sqlite3.Connection = Depends(get_db),
+    audit_log: Path = Depends(get_audit_log_path),
+):
+    user_id, session_id = _extract_session_identity(session)
+
+    if not reject_approval(
+        conn=conn,
+        approval_id=approval_id,
+        user_id=user_id,
+        session_id=session_id,
+    ):
+        write_audit_event(
+            "approval.reject",
+            "denied",
+            {"approval_id": approval_id, "session_id": session_id},
+            audit_log,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Tiket tidak ditemukan, sudah diproses, atau milik sesi lain.",
+        )
+
+    write_audit_event(
+        "approval.reject",
+        "rejected",
+        {"approval_id": approval_id, "session_id": session_id},
+        audit_log,
+    )
+    return {"status": "rejected", "approval_id": approval_id}
