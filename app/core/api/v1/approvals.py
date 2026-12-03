@@ -145,6 +145,7 @@ def execute_approved_action(
         "result": result,
     }
 
+
 @router.post("/approvals/{approval_id}/reject")
 def reject_pending_action(
     approval_id: str,
