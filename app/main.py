@@ -1,4 +1,3 @@
-import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import Depends, FastAPI
@@ -12,7 +11,7 @@ from app.core.memory import purge_expired_memories
 from app.core.rate_limit import purge_old_login_attempts
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.session import purge_expired_sessions
-from app.db.connection import DB_PATH, init_db
+from app.db.connection import connect_db, init_db
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -20,15 +19,19 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    with sqlite3.connect(DB_PATH) as conn:
+    conn = connect_db()
+    try:
         purge_expired_memories(conn)
         purge_expired_sessions(conn)
         purge_old_login_attempts(conn)
+    finally:
+        conn.close()
     yield
 
 
-def create_app() -> FastAPI:
-    init_db()
+def create_app(*, skip_init_db: bool = False) -> FastAPI:
+    if not skip_init_db:
+        init_db()
 
     docs_url = "/docs" if settings.env == "dev" else None
     redoc_url = "/redoc" if settings.env == "dev" else None

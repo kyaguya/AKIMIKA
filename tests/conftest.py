@@ -60,7 +60,7 @@ def recording_llm(monkeypatch: pytest.MonkeyPatch) -> RecordingLLM:
 @pytest.fixture
 def isolated_app(isolated_env: dict[str, Path], recording_llm: RecordingLLM) -> FastAPI:
     """Aplikasi FastAPI Mika aktual dengan seluruh dependency I/O di-override ke direktori sementara."""
-    application = create_app()
+    application = create_app(skip_init_db=True)
 
     def override_get_db():
         yield from get_db(isolated_env["db_path"])
