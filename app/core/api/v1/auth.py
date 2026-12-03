@@ -2,6 +2,7 @@ import sqlite3
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
+from app.core.config import settings
 from app.core.rate_limit import is_locked_out, record_attempt
 from app.core.security import hash_password, verify_password
 from app.core.session import create_session, delete_session, get_current_session, require_csrf
@@ -55,7 +56,7 @@ def login(body: AuthBody, response: Response, conn: sqlite3.Connection = Depends
         value=session_id,
         httponly=True,
         samesite="strict",
-        secure=False,  # Localhost HTTP (akan didokumentasikan di ADR)
+        secure=settings.cookie_secure,  # Localhost HTTP (akan didokumentasikan di ADR)
     )
     return {"status": "ok", "csrf_token": csrf_token}
 

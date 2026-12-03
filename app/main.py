@@ -1,8 +1,8 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.api.v1 import approvals, auth, chat, health, memory
 from app.core.config import settings
@@ -11,9 +11,21 @@ from app.core.memory import purge_expired_memories
 from app.core.rate_limit import purge_old_login_attempts
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.session import purge_expired_sessions
+from app.core.transport_guard import TransportSecurityMiddleware
 from app.db.connection import connect_db, init_db
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+def get_server_runtime_config() -> dict[str, object]:
+    """Konfigurasi runtime ASGI terikat ke Settings untuk host binding & slow-connection timeout."""
+    return {
+        "host": settings.host,
+        "port": settings.port,
+        "timeout_keep_alive": 5,
+        "timeout_graceful_shutdown": 10,
+        "limit_concurrency": 64,
+    }
 
 
 @asynccontextmanager
@@ -44,15 +56,26 @@ def create_app(*, skip_init_db: bool = False) -> FastAPI:
         dependencies=[Depends(host_guard)],
     )
 
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Terjadi kesalahan internal pada server."},
+        )
+
     if settings.cors_origins:
+        normalized_origins = [o.strip() for o in settings.cors_origins if o.strip()]
+        if "*" in normalized_origins:
+            raise ValueError("Wildcard '*' dilarang pada cors_origins.")
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=settings.cors_origins,
+            allow_origins=normalized_origins,
             allow_credentials=True,
             allow_methods=["GET", "POST", "DELETE"],
             allow_headers=["Content-Type", "X-CSRF-Token"],
         )
 
+    app.add_middleware(TransportSecurityMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(auth.router, prefix="/api/v1")

@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import app.core.agent as agent_module
 from app.core.api.v1.approvals import get_audit_log_path, get_workspace_root
+from app.core.transport_guard import api_rate_limiter
 from app.db.connection import get_db, init_db
 from app.main import create_app
 
@@ -76,3 +77,10 @@ def client(isolated_app: FastAPI) -> Generator[TestClient, None, None]:
     """TestClient terisolasi yang aman digunakan oleh seluruh suite pengujian."""
     with TestClient(isolated_app) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def reset_transport_rate_limiter():
+    api_rate_limiter.reset()
+    yield
+    api_rate_limiter.reset()
