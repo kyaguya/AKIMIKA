@@ -27,9 +27,9 @@ def delete_session(conn: sqlite3.Connection, session_id: str) -> None:
     conn.commit()
 
 
-def purge_expired_sessions(conn: sqlite3.Connection) -> int:
+def purge_expired_sessions(conn: sqlite3.Connection, ttl_seconds: int = SESSION_TTL_SECONDS) -> int:
     """Hapus sesi yang umurnya sudah melewati batas TTL berdasarkan created_at."""
-    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=SESSION_TTL_SECONDS)).isoformat()
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
     cursor = conn.execute(
         "DELETE FROM sessions WHERE created_at <= ?",
         (cutoff_iso,),
@@ -70,14 +70,3 @@ def require_csrf(
     if not x_csrf_token or not validate_csrf_token(x_csrf_token, session["csrf_token"]):
         raise HTTPException(status_code=403, detail="CSRF token tidak valid.")
     return session
-
-
-def purge_expired_sessions(conn: sqlite3.Connection, ttl_seconds: int = SESSION_TTL_SECONDS) -> int:
-    """Hapus sesi yang umurnya sudah melewati batas TTL berdasarkan created_at."""
-    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
-    cursor = conn.execute(
-        "DELETE FROM sessions WHERE created_at <= ?",
-        (cutoff_iso,),
-    )
-    conn.commit()
-    return cursor.rowcount

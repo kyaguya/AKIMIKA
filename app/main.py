@@ -1,7 +1,8 @@
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, Depends
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.api.v1 import approvals, auth, chat, health, memory
@@ -13,13 +14,8 @@ from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.session import purge_expired_sessions
 from app.db.connection import DB_PATH, init_db
 
-app = FastAPI(dependencies=[Depends(host_guard)])
-
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
-@app.get("/")
-def read_root():
-    return {"message": "Host Guard active, request allowed!"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -37,7 +33,23 @@ def create_app() -> FastAPI:
     docs_url = "/docs" if settings.env == "dev" else None
     redoc_url = "/redoc" if settings.env == "dev" else None
 
-    app = FastAPI(docs_url=docs_url, redoc_url=redoc_url, lifespan=lifespan)
+    app = FastAPI(
+        debug=settings.debug,
+        docs_url=docs_url,
+        redoc_url=redoc_url,
+        lifespan=lifespan,
+        dependencies=[Depends(host_guard)],
+    )
+
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Content-Type", "X-CSRF-Token"],
+        )
+
     app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(auth.router, prefix="/api/v1")
