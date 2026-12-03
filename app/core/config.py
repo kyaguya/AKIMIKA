@@ -1,7 +1,51 @@
 import os
+from pathlib import Path
 from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.core.security import secret_fingerprint
+
+FORBIDDEN_SECRET_PLACEHOLDERS = {
+    "openrouter_api_key",
+    "your_api_key",
+    "your-api-key",
+    "changeme",
+    "change_me",
+    "secret",
+    "password",
+    "replace_me",
+    "none",
+    "null",
+    "test",
+    "dummy",
+}
+MIN_API_KEY_LENGTH = 16
+
+
+def validate_api_key_strength(raw_key: str) -> str:
+    """Validasi bahwa API key eksternal bukan placeholder dan memenuhi panjang minimum."""
+    cleaned = raw_key.strip()
+    if not cleaned:
+        raise ValueError("TEACHER_API_KEY belum dikonfigurasi.")
+    if cleaned.lower() in FORBIDDEN_SECRET_PLACEHOLDERS:
+        raise ValueError("TEACHER_API_KEY tidak boleh menggunakan nilai placeholder default.")
+    if len(cleaned) < MIN_API_KEY_LENGTH:
+        raise ValueError(f"TEACHER_API_KEY terlalu pendek (minimal {MIN_API_KEY_LENGTH} karakter).")
+    if any(ch.isspace() for ch in cleaned):
+        raise ValueError("TEACHER_API_KEY tidak boleh mengandung spasi atau newline.")
+    return cleaned
+
+
+def harden_env_file_permissions(env_path: str | Path = ".env") -> bool:
+    """Batasi hak akses file .env lokal ke pemilik saja (0600 pada POSIX)."""
+    target = Path(env_path)
+    if not target.exists() or not target.is_file():
+        return False
+    try:
+        os.chmod(target, 0o600)
+        return True
+    except OSError:
+        return False
 
 
 class Settings(BaseSettings):
@@ -48,14 +92,47 @@ class Settings(BaseSettings):
             raise ValueError("Wildcard '*' dilarang pada allowed_hosts dan cors_origins.")
         return cleaned
 
+    @field_validator("teacher_api_key")
+    @classmethod
+    def validate_teacher_key_on_load(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value().strip()
+        if not raw:
+            return SecretStr("")
+        if raw.lower() in FORBIDDEN_SECRET_PLACEHOLDERS:
+            return SecretStr("")
+        validate_api_key_strength(raw)
+        return SecretStr(raw)
+
     @property
     def cookie_secure(self) -> bool:
         """Secure cookie wajib True di prod atau saat HTTPS aktif."""
         return self.env == "prod" or self.https_enabled
 
+    def require_teacher_api_key(self) -> str:
+        """Ambil TEACHER_API_KEY yang valid atau gagal secara fail-closed."""
+        raw = self.teacher_api_key.get_secret_value()
+        return validate_api_key_strength(raw)
+
+    def rotate_teacher_api_key(self, new_api_key: str) -> dict[str, str]:
+        """Rotasi TEACHER_API_KEY saat runtime tanpa menyimpan atau mengembalikan nilai secret."""
+        validated = validate_api_key_strength(new_api_key)
+        old_raw = self.teacher_api_key.get_secret_value()
+        if old_raw and validated == old_raw:
+            raise ValueError("Kunci baru harus berbeda dari kunci yang sedang aktif.")
+        new_fp = secret_fingerprint(validated)
+        self.teacher_api_key = SecretStr(validated)
+        return {"status": "rotated", "new_fingerprint": new_fp}
+
+    def get_active_secret_values(self) -> list[str]:
+        """Kembalikan daftar nilai secret aktif untuk redaksi otomatis di audit/log."""
+        secrets_list: list[str] = []
+        teacher_val = self.teacher_api_key.get_secret_value().strip()
+        if teacher_val:
+            secrets_list.append(teacher_val)
+        return secrets_list
+
     @model_validator(mode="after")
     def validate_security_invariants(self) -> "Settings":
-        # 1. Host binding check
         localhost_set = {"127.0.0.1", "localhost"}
         if (
             self.host.strip().lower() not in localhost_set
@@ -66,7 +143,6 @@ class Settings(BaseSettings):
                 "kecuali flag override diaktifkan secara eksplisit."
             )
 
-        # 2. Production invariants
         if self.env == "prod":
             if self.debug:
                 raise ValueError("DEBUG=True dilarang pada environment 'prod'.")
@@ -75,7 +151,6 @@ class Settings(BaseSettings):
             if not self.allowed_hosts or set(self.allowed_hosts) <= {"testserver"}:
                 raise ValueError("ALLOWED_HOSTS wajib dikonfigurasi secara eksplisit pada 'prod'.")
 
-        # 3. Test isolation check
         if self.env == "test" and self.db_path == "memory.db":
             raise ValueError("ENV=test dilarang menggunakan database default 'memory.db'.")
 

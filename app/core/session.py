@@ -27,6 +27,13 @@ def delete_session(conn: sqlite3.Connection, session_id: str) -> None:
     conn.commit()
 
 
+def revoke_user_sessions(conn: sqlite3.Connection, user_id: int) -> int:
+    """Cabut seluruh sesi aktif milik user tertentu (wajib dipanggil saat rotasi password/kredensial)."""
+    cursor = conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    conn.commit()
+    return cursor.rowcount
+
+
 def purge_expired_sessions(conn: sqlite3.Connection, ttl_seconds: int = SESSION_TTL_SECONDS) -> int:
     """Hapus sesi yang umurnya sudah melewati batas TTL berdasarkan created_at."""
     cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()

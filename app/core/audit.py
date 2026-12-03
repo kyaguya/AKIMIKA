@@ -2,9 +2,29 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from app.core.config import settings
 from app.core.sanitizer.sanitizer import scan_text
 
 DEFAULT_AUDIT_LOG = Path("logs/audit.jsonl")
+
+
+def _redact_value(val: Any, active_secrets: list[str]) -> Any:
+    if isinstance(val, dict):
+        return {str(k): _redact_value(v, active_secrets) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_redact_value(item, active_secrets) for item in val]
+    if val is None or isinstance(val, (int, float, bool)):
+        return val
+
+    text_val = str(val)
+    for secret_item in active_secrets:
+        if secret_item and secret_item in text_val:
+            return "[REDACTED_SECRET]"
+
+    if not scan_text(text_val).is_clean:
+        return "[REDACTED_SECRET]"
+
+    return val
 
 
 def write_audit_event(
@@ -14,13 +34,8 @@ def write_audit_event(
     log_path: str | Path = DEFAULT_AUDIT_LOG,
 ) -> None:
     """Catat event keamanan ke format JSONL setelah memastikan tidak ada secret yang bocor."""
-    safe_details: dict[str, Any] = {}
-    for key, val in (details or {}).items():
-        text_val = str(val)
-        if not scan_text(text_val).is_clean:
-            safe_details[key] = "[REDACTED_SECRET]"
-        else:
-            safe_details[key] = val
+    active_secrets = settings.get_active_secret_values()
+    safe_details = _redact_value(details or {}, active_secrets)
 
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),

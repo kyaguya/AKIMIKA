@@ -1,8 +1,15 @@
 import pytest
+import secrets
 from fastapi.testclient import TestClient
+from app.core.security import constant_time_equals
 from app.db.connection import get_db, init_db
 from app.main import create_app
 
+def generate_csrf_token() -> str:
+    return secrets.token_urlsafe(32)
+
+def validate_csrf_token(token_from_request: str, token_in_session: str) -> bool:
+    return constant_time_equals(token_from_request, token_in_session)
 
 @pytest.fixture()
 def auth_client(tmp_path):
