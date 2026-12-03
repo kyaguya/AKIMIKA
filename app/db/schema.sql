@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT 'default_user',
+    session_id TEXT NOT NULL DEFAULT 'default_session',
     action TEXT NOT NULL,
     target_fingerprint TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending',  -- 'pending' | 'consumed'

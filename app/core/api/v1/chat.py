@@ -18,13 +18,18 @@ class ChatRequest(BaseModel):
 @router.post("/chat")
 def chat_with_mika(
     payload: ChatRequest,
-    _session: sqlite3.Row = Depends(require_csrf),
+    session: sqlite3.Row = Depends(require_csrf),
     conn: sqlite3.Connection = Depends(get_db),
 ):
+    session_dict = dict(session) if session else {}
+    session_id = str(session_dict.get("session_id") or session_dict.get("id") or "default_session")
+    user_id = str(session_dict.get("user_id") or "default_user")
     try:
         return run_agent_turn(
             conn=conn,
             user_message=payload.message,
+            user_id=user_id,
+            session_id=session_id,
             provider=payload.provider,
             collect_training=payload.collect_training,
         )

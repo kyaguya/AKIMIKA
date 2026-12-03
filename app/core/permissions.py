@@ -16,17 +16,19 @@ def create_approval(
     action: str,
     params: dict,
     ttl_seconds: int = 300,
+    user_id: str = "default_user",
+    session_id: str = "default_session",
 ) -> str:
-    """Buat tiket persetujuan berstatus 'pending' dengan batas waktu kedaluwarsa."""
+    """Buat tiket persetujuan berstatus 'pending' yang terikat pada user dan session."""
     approval_id = secrets.token_urlsafe(24)
     fingerprint = compute_fingerprint(action, params)
     now = datetime.now(timezone.utc)
     expires_at = (now + timedelta(seconds=ttl_seconds)).isoformat()
 
     conn.execute(
-        """INSERT INTO approvals (id, action, target_fingerprint, status, created_at, expires_at)
-           VALUES (?, ?, ?, 'pending', ?, ?)""",
-        (approval_id, action, fingerprint, now.isoformat(), expires_at),
+        """INSERT INTO approvals (id, user_id, session_id, action, target_fingerprint, status, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)""",
+        (approval_id, str(user_id), str(session_id), action, fingerprint, now.isoformat(), expires_at),
     )
     conn.commit()
     return approval_id
@@ -37,8 +39,10 @@ def consume_approval(
     approval_id: str,
     action: str,
     params: dict,
+    user_id: str = "default_user",
+    session_id: str = "default_session",
 ) -> bool:
-    """Konsumsi tiket secara atomik. Hanya 1 eksekusi yang boleh berhasil (rowcount == 1)."""
+    """Konsumsi tiket secara atomik dengan validasi session binding & parameter integrity."""
     fingerprint = compute_fingerprint(action, params)
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -46,11 +50,13 @@ def consume_approval(
         """UPDATE approvals
            SET status = 'consumed', consumed_at = ?
            WHERE id = ?
+             AND user_id = ?
+             AND session_id = ?
              AND action = ?
              AND target_fingerprint = ?
              AND status = 'pending'
              AND expires_at > ?""",
-        (now_iso, approval_id, action, fingerprint, now_iso),
+        (now_iso, approval_id, str(user_id), str(session_id), action, fingerprint, now_iso),
     )
     conn.commit()
     return cursor.rowcount == 1

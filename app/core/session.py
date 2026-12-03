@@ -27,12 +27,9 @@ def delete_session(conn: sqlite3.Connection, session_id: str) -> None:
     conn.commit()
 
 
-def purge_expired_sessions(
-    conn: sqlite3.Connection,
-    ttl_seconds: int = SESSION_TTL_SECONDS,
-) -> int:
+def purge_expired_sessions(conn: sqlite3.Connection) -> int:
     """Hapus sesi yang umurnya sudah melewati batas TTL berdasarkan created_at."""
-    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=SESSION_TTL_SECONDS)).isoformat()
     cursor = conn.execute(
         "DELETE FROM sessions WHERE created_at <= ?",
         (cutoff_iso,),
@@ -44,7 +41,6 @@ def purge_expired_sessions(
 def get_current_session(
     session_id: str | None = Cookie(default=None),
     conn: sqlite3.Connection = Depends(get_db),
-    ttl_seconds: int = SESSION_TTL_SECONDS,
 ) -> sqlite3.Row:
     """Dependency untuk memvalidasi apakah user sedang login dan sesi belum kedaluwarsa."""
     if not session_id:
@@ -58,7 +54,7 @@ def get_current_session(
     if row is None:
         raise HTTPException(status_code=401, detail="Sesi tidak valid atau sudah berakhir.")
 
-    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=SESSION_TTL_SECONDS)).isoformat()
     if row["created_at"] <= cutoff_iso:
         delete_session(conn, session_id)
         raise HTTPException(status_code=401, detail="Sesi sudah kedaluwarsa, silakan login ulang.")
@@ -74,3 +70,14 @@ def require_csrf(
     if not x_csrf_token or not validate_csrf_token(x_csrf_token, session["csrf_token"]):
         raise HTTPException(status_code=403, detail="CSRF token tidak valid.")
     return session
+
+
+def purge_expired_sessions(conn: sqlite3.Connection, ttl_seconds: int = SESSION_TTL_SECONDS) -> int:
+    """Hapus sesi yang umurnya sudah melewati batas TTL berdasarkan created_at."""
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(seconds=ttl_seconds)).isoformat()
+    cursor = conn.execute(
+        "DELETE FROM sessions WHERE created_at <= ?",
+        (cutoff_iso,),
+    )
+    conn.commit()
+    return cursor.rowcount

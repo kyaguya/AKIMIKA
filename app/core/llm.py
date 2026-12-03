@@ -2,6 +2,7 @@ import json
 import urllib.error
 import urllib.request
 from typing import Literal
+from fastapi import HTTPException, status
 from app.core.config import settings
 
 
@@ -39,3 +40,29 @@ def chat_completion(
             return body["choices"][0]["message"]["content"]
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Gagal terhubung ke LLM ({provider}): {exc}") from exc
+
+
+def secure_chat_completion(
+    messages: list[dict[str, str]],
+    provider: str = "local",
+    consent_given: bool = False,
+    temperature: float = 0.2
+) -> str:
+    """
+    Wrapper aman untuk chat_completion yang menerapkan Privacy Gate (N-009).
+    Mencegah pengiriman memori privat ke Teacher LLM tanpa izin eksplisit.
+    """
+    if provider not in ("local", "teacher"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid LLM provider specified."
+        )
+
+    if provider == "teacher":
+        if not consent_given:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Privacy Gate Blocked: Pengiriman konteks/memori ke Teacher LLM memerlukan consent eksplisit (T-LLM-01)."
+            )
+
+    return chat_completion(messages=messages, provider=provider, temperature=temperature)

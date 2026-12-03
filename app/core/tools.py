@@ -13,9 +13,12 @@ def _resolve_safe_path(rel_path: str, workspace_root: Path = DEFAULT_WORKSPACE) 
     if not rel_path or not isinstance(rel_path, str):
         raise ToolExecutionError("Parameter 'path' wajib diisi.")
 
-    root = workspace_root.resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    target = (root / rel_path).resolve()
+    try:
+        root = workspace_root.resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        target = (root / rel_path).resolve()
+    except OSError as exc:
+        raise ToolExecutionError("Path target tidak valid atau gagal diakses.") from exc
 
     if not target.is_relative_to(root) or target == root:
         raise ToolExecutionError("Akses ditolak: path keluar dari batas sandbox workspace.")
@@ -29,8 +32,12 @@ def tool_write_file(params: dict[str, Any], workspace_root: Path = DEFAULT_WORKS
     if not isinstance(content, str):
         raise ToolExecutionError("Parameter 'content' harus berupa string.")
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        raise ToolExecutionError("Gagal menulis file ke workspace karena kesalahan I/O.") from exc
+
     return {"written_path": str(target.relative_to(workspace_root.resolve())), "bytes": len(content.encode("utf-8"))}
 
 
@@ -39,7 +46,14 @@ def tool_read_file(params: dict[str, Any], workspace_root: Path = DEFAULT_WORKSP
     if not target.is_file():
         raise ToolExecutionError("File tidak ditemukan di workspace.")
 
-    return {"path": str(target.relative_to(workspace_root.resolve())), "content": target.read_text(encoding="utf-8")}
+    try:
+        content = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ToolExecutionError("File tidak dapat dibaca sebagai teks UTF-8 (kemungkinan file biner).") from exc
+    except OSError as exc:
+        raise ToolExecutionError("Gagal membaca file dari workspace karena kesalahan I/O.") from exc
+
+    return {"path": str(target.relative_to(workspace_root.resolve())), "content": content}
 
 
 def tool_delete_file(params: dict[str, Any], workspace_root: Path = DEFAULT_WORKSPACE) -> dict[str, Any]:
@@ -47,7 +61,11 @@ def tool_delete_file(params: dict[str, Any], workspace_root: Path = DEFAULT_WORK
     if not target.is_file():
         raise ToolExecutionError("File tidak ditemukan atau bukan file reguler.")
 
-    target.unlink()
+    try:
+        target.unlink()
+    except OSError as exc:
+        raise ToolExecutionError("Gagal menghapus file dari workspace karena kesalahan I/O.") from exc
+
     return {"deleted_path": str(target.relative_to(workspace_root.resolve()))}
 
 
@@ -68,4 +86,9 @@ def execute_tool(
     if handler is None:
         raise ToolExecutionError(f"Action '{action}' tidak terdaftar di TOOL_REGISTRY.")
 
-    return handler(params, workspace_root)
+    try:
+        return handler(params, workspace_root)
+    except ToolExecutionError:
+        raise
+    except Exception as exc:
+        raise ToolExecutionError("Terjadi kegagalan internal saat mengeksekusi tool.") from exc

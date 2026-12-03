@@ -1,19 +1,25 @@
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.api.v1 import approvals, auth, chat, health, memory
 from app.core.config import settings
+from app.core.host_guard import host_guard
 from app.core.memory import purge_expired_memories
 from app.core.rate_limit import purge_old_login_attempts
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.session import purge_expired_sessions
 from app.db.connection import DB_PATH, init_db
 
+app = FastAPI(dependencies=[Depends(host_guard)])
+
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
+@app.get("/")
+def read_root():
+    return {"message": "Host Guard active, request allowed!"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
