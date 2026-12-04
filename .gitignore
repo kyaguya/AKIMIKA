@@ -20,4 +20,4 @@ ENV/
 Thumbs.db
 Desktop.ini
 
-wa-bridge/node_modules/
+wa-bridge/node_modules/logs/
