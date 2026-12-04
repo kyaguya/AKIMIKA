@@ -1,11 +1,16 @@
-from contextlib import asynccontextmanager
+﻿from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.api.v1 import approvals, auth, chat, health, memory
+from app.core.api.v1 import tracker as tracker_api
+from app.core.api.v1 import voice as voice_api
+from app.core.api.v1 import discord_bot as discord_api
+from app.core.api.v1 import whatsapp as whatsapp_api
 from app.core.config import settings
+from app.core.discord_channel import start_discord_bot, stop_discord_bot
 from app.core.host_guard import host_guard
 from app.core.memory import purge_expired_memories
 from app.core.rate_limit import purge_old_login_attempts
@@ -38,7 +43,9 @@ async def lifespan(app: FastAPI):
         purge_old_login_attempts(conn)
     finally:
         conn.close()
+    await start_discord_bot()
     yield
+    await stop_discord_bot()
 
 
 def create_app(*, skip_init_db: bool = False) -> FastAPI:
@@ -82,6 +89,10 @@ def create_app(*, skip_init_db: bool = False) -> FastAPI:
     app.include_router(memory.router, prefix="/api/v1")
     app.include_router(approvals.router, prefix="/api/v1")
     app.include_router(chat.router, prefix="/api/v1")
+    app.include_router(tracker_api.router, prefix="/api/v1")
+    app.include_router(voice_api.router, prefix="/api/v1")
+    app.include_router(whatsapp_api.router, prefix="/api/v1")
+    app.include_router(discord_api.router, prefix="/api/v1")
 
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -94,3 +105,7 @@ def create_app(*, skip_init_db: bool = False) -> FastAPI:
 
 
 app = create_app()
+
+
+
+

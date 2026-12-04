@@ -1,4 +1,4 @@
-import json
+﻿import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,7 +31,8 @@ def write_audit_event(
     event: str,
     status: str,
     details: dict[str, Any] | None = None,
-    log_path: str | Path = DEFAULT_AUDIT_LOG,
+    log_path: str | Path | None = None,
+    audit_log_path: str | Path | None = None,
 ) -> None:
     """Catat event keamanan ke format JSONL setelah memastikan tidak ada secret yang bocor."""
     active_secrets = settings.get_active_secret_values()
@@ -44,7 +45,7 @@ def write_audit_event(
         "details": safe_details,
     }
 
-    target = Path(log_path)
+    target = Path(audit_log_path or log_path or DEFAULT_AUDIT_LOG)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")

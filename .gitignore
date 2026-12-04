@@ -1,38 +1,23 @@
-# Environment & Secrets
-.env
-.env.*
-!.env.example
-
-# Python Bytecode & Virtual Environments
+# Python & Virtual Environment
 __pycache__/
 *.py[cod]
 *$py.class
 .venv/
 venv/
-env/
+ENV/
 
-# Testing & Coverage Artifacts
-.pytest_cache/
-.coverage
-htmlcov/
+# Environment variables & secrets
+.env
 
-# Local SQLite Database & WAL Mode Sidecar Files
+# Database lokal
 *.db
-*.db-wal
-*.db-shm
 *.sqlite
 *.sqlite3
 
-# Runtime Logs & Training Dataset
-logs/
-*.log
-*.jsonl
-
-# Local Sandbox Workspace
-workspace/
-
-# IDE & OS Files
+# IDE & OS specific
 .vscode/
 .idea/
-.DS_Store
 Thumbs.db
+Desktop.ini
+
+wa-bridge/node_modules/

@@ -1,12 +1,24 @@
-import os
+﻿import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Generator
 from app.core.config import settings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
-REQUIRED_TABLES = {"setup_state", "users", "sessions", "login_attempts", "approvals", "memory"}
+MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+REQUIRED_TABLES = {
+    "setup_state",
+    "users",
+    "sessions",
+    "login_attempts",
+    "approvals",
+    "memory",
+    "schema_migrations",
+    "conversations",
+    "messages", "tasks", "finance_transactions",
+}
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 
 
@@ -63,6 +75,31 @@ def connect_db(db_path: str | Path | None = None) -> sqlite3.Connection:
     return configure_connection(conn)
 
 
+def run_migrations(conn: sqlite3.Connection) -> None:
+    """Jalankan file migrasi SQL bernomor secara idempoten."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS schema_migrations (
+            version TEXT PRIMARY KEY,
+            applied_at TEXT NOT NULL
+        );"""
+    )
+    applied = {
+        row[0] for row in conn.execute("SELECT version FROM schema_migrations;").fetchall()
+    }
+    if not MIGRATIONS_DIR.exists():
+        return
+
+    for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        version = sql_file.stem
+        if version in applied:
+            continue
+        conn.executescript(sql_file.read_text(encoding="utf-8"))
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);",
+            (version, datetime.now(timezone.utc).isoformat()),
+        )
+
+
 def verify_database_integrity(conn: sqlite3.Connection) -> None:
     """Verifikasi integritas fisik SQLite, foreign key, dan kelengkapan tabel wajib."""
     integrity_rows = conn.execute("PRAGMA integrity_check;").fetchall()
@@ -84,12 +121,13 @@ def verify_database_integrity(conn: sqlite3.Connection) -> None:
 
 
 def init_db(db_path: str | Path | None = None) -> Path:
-    """Inisialisasi schema, verifikasi integritas, dan amankan permission file database."""
+    """Inisialisasi schema, jalankan migrasi, verifikasi integritas, dan amankan permission."""
     resolved = resolve_db_path(db_path)
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     conn = connect_db(resolved)
     try:
         conn.executescript(schema_sql)
+        run_migrations(conn)
         conn.commit()
         verify_database_integrity(conn)
     finally:
@@ -105,3 +143,4 @@ def get_db(db_path: str | Path | None = None) -> Generator[sqlite3.Connection, N
         yield conn
     finally:
         conn.close()
+

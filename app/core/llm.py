@@ -1,4 +1,4 @@
-import json
+﻿import json
 import urllib.error
 import urllib.request
 from typing import Literal
@@ -9,17 +9,22 @@ from app.core.config import settings
 def chat_completion(
     messages: list[dict[str, str]],
     provider: Literal["local", "teacher"] = "local",
-    temperature: float = 0.2,
+    temperature: float = 0.75,
 ) -> str:
     """Kirim percakapan ke LLM lokal (Ollama) atau teacher API eksternal."""
     if provider == "teacher":
-        if not settings.teacher_api_key:
-            raise RuntimeError("TEACHER_API_KEY belum diisi di konfigurasi/.env.")
+        try:
+            api_key = settings.require_teacher_api_key()
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
         url = settings.teacher_llm_url
         model = settings.teacher_llm_model
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {settings.teacher_api_key}",
+            "Authorization": f"Bearer {api_key}",
+            "HTTP-Referer": "http://localhost:8000",
+            "X-Title": "Mika Companion",
+            "User-Agent": "MikaCompanion/1.0",
         }
     else:
         url = settings.local_llm_url
@@ -46,7 +51,7 @@ def secure_chat_completion(
     messages: list[dict[str, str]],
     provider: str = "local",
     consent_given: bool = False,
-    temperature: float = 0.2
+    temperature: float = 0.75
 ) -> str:
     """
     Wrapper aman untuk chat_completion yang menerapkan Privacy Gate (N-009).
@@ -66,3 +71,4 @@ def secure_chat_completion(
             )
 
     return chat_completion(messages=messages, provider=provider, temperature=temperature)
+

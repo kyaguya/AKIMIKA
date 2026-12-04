@@ -54,6 +54,7 @@ def login(body: AuthBody, response: Response, conn: sqlite3.Connection = Depends
     response.set_cookie(
         key="session_id",
         value=session_id,
+        path="/",
         httponly=True,
         samesite="strict",
         secure=settings.cookie_secure,  # Localhost HTTP (akan didokumentasikan di ADR)
@@ -68,7 +69,13 @@ def logout(
     conn: sqlite3.Connection = Depends(get_db),
 ):
     delete_session(conn, session["id"])
-    response.delete_cookie(key="session_id", httponly=True, samesite="strict")
+    response.delete_cookie(
+        key="session_id",
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=settings.cookie_secure,
+    )
     return {"status": "ok"}
 
 
@@ -81,4 +88,12 @@ def get_me(
         "SELECT id, username, created_at FROM users WHERE id = ?",
         (session["user_id"],),
     ).fetchone()
-    return {"id": user["id"], "username": user["username"]}
+
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sesi tidak valid atau user tidak ditemukan.")
+    
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "csrf_token": session["csrf_token"],
+    }

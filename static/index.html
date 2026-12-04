@@ -1,72 +1,260 @@
-<!DOCTYPE html>
+﻿<!doctype html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mika Control Panel</title>
-  <link rel="stylesheet" href="/static/style.css" />
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#070B14"><title>Mika — Companion</title>
+<link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>
 </head>
 <body>
-  <h1>Mika Control Panel</h1>
-  <div id="log">Status: Belum login</div>
 
-  <div class="card">
-    <h2>1. Setup & Login</h2>
-    <div class="row">
-      <input id="username" placeholder="Username (misal: admin)" value="admin" />
-      <input id="password" type="password" placeholder="Password" />
-    </div>
-    <div class="row">
-      <button id="btnSetup">Setup Akun Baru</button>
-      <button id="btnLogin">Login</button>
-    </div>
-  </div>
+<!-- STAGE UTAMA: CLEAN AVATAR COMPANION -->
+<div class="stage" id="stage">
+  <div class="ambient-glow"></div>
 
-  <div class="card">
-    <h2>2. Chat dengan Mika</h2>
-    <div id="chatBox" class="chat-box"></div>
-    <textarea id="chatInput" rows="2" placeholder="Tanya sesuatu atau suruh Mika buat/baca file di workspace..."></textarea>
-    <div class="row align-center">
-      <select id="chatProvider">
-        <option value="local">Local LLM (Ollama)</option>
-        <option value="teacher">Teacher API (Eksternal)</option>
-      </select>
-      <label class="checkbox-label">
-        <input type="checkbox" id="collectTraining" /> Simpan ke Training Dataset
+  <!-- Top Bar Minimalis -->
+  <header class="hud-top">
+    <div class="hud-brand">
+      <span class="hud-orb">✳</span>
+      <div><b>mika</b><small id="mikaStateText">Standby · Private</small></div>
+    </div>
+    <div class="hud-pills">
+      <select id="langSelect" class="pill-btn" title="Bahasa Suara & Mic"><option value="auto">🌐 Auto</option><option value="id">🇮🇩 ID</option><option value="en">🇺🇸 EN</option><option value="ja">🇯🇵 JP</option><option value="ko">🇰🇷 KR</option><option value="zh">🇨🇳 ZH</option></select><button class="pill-btn" id="voiceToggleBtn" title="Suara Mika (TTS)">🔊 Voice ON</button>
+      <label class="pill-btn" title="Ganti gambar/model karakter Mika">
+        ✦ Model
+        <input type="file" id="modelUpload" accept="image/*" hidden>
       </label>
-      <button id="btnSendChat">Kirim</button>
+      <button class="pill-btn" id="toggleChatDrawer">💬 Chat</button>
+      <button class="pill-btn" id="toggleWorkspaceDrawer">☰ Workspace</button>
+    </div>
+  </header>
+
+  <!-- Panggung Tengah: Model Mika + Floating Holographic Card -->
+  <main class="stage-center">
+    <div class="avatar-rig" id="avatarRig" data-pose="idle">
+      <!-- Custom Image Model (jika user upload) -->
+      <img id="customAvatarImg" class="custom-avatar" alt="Mika Model" hidden>
+
+      <!-- Default Living Vector Avatar Mika -->
+      <svg id="defaultAvatarSvg" class="mika-svg" viewBox="0 0 360 440" aria-label="Mika Avatar">
+        <defs>
+          <radialGradient id="auraGrad" cx="50%" cy="40%" r="55%">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+            <stop offset="60%" stop-color="#a855f7" stop-opacity="0.10"/>
+            <stop offset="100%" stop-color="#070b14" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="hairGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1e293b"/>
+            <stop offset="100%" stop-color="#0f172a"/>
+          </linearGradient>
+          <linearGradient id="coatGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#132238"/>
+            <stop offset="100%" stop-color="#1e1b4b"/>
+          </linearGradient>
+        </defs>
+
+        <circle cx="180" cy="190" r="165" fill="url(#auraGrad)"/>
+
+        <!-- Rambut belakang -->
+        <path d="M98 155 C85 245, 92 315, 114 355 L246 355 C268 315, 275 245, 262 155 Z" fill="url(#hairGrad)"/>
+
+        <!-- Tubuh / Jaket Minimalis -->
+        <g class="rig-body">
+          <path d="M105 285 C115 255, 145 248, 180 248 C215 248, 245 255, 255 285 L272 420 L88 420 Z" fill="url(#coatGrad)" stroke="#38bdf844" stroke-width="1.5"/>
+          <path d="M156 248 L180 292 L204 248" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="180" cy="316" r="4" fill="#38bdf8"/>
+          <circle cx="180" cy="340" r="4" fill="#a855f7"/>
+        </g>
+
+        <!-- Lengan Kanan (diam) -->
+        <path d="M106 286 C86 322, 84 365, 96 410" fill="none" stroke="#162840" stroke-width="24" stroke-linecap="round"/>
+
+        <!-- Lengan Kiri (aktif untuk gestur presentasi kartu!) -->
+        <g class="rig-arm-present" id="armPresent">
+          <path d="M254 286 C278 308, 294 275, 304 235" fill="none" stroke="#162840" stroke-width="24" stroke-linecap="round"/>
+          <circle cx="305" cy="228" r="13" fill="#fde6d8"/>
+          <circle cx="305" cy="228" r="20" fill="none" stroke="#38bdf866" stroke-width="1.5" stroke-dasharray="4 4"/>
+        </g>
+
+        <!-- Kepala & Wajah -->
+        <g class="rig-head">
+          <!-- Leher -->
+          <rect x="167" y="218" width="26" height="36" rx="10" fill="#f7d5c4"/>
+          <!-- Wajah -->
+          <path d="M122 145 C122 96, 238 96, 238 145 C238 196, 212 228, 180 228 C148 228, 122 196, 122 145 Z" fill="#fde6d8"/>
+          <!-- Poni rambut -->
+          <path d="M118 148 C118 88, 242 88, 242 148 C232 124, 214 114, 198 134 C186 112, 168 112, 156 135 C142 115, 126 124, 118 148 Z" fill="url(#hairGrad)"/>
+          <!-- Aksen klip rambut cyan -->
+          <rect x="214" y="118" width="16" height="5" rx="2.5" transform="rotate(22 214 118)" fill="#38bdf8"/>
+
+          <!-- Mata Kiri & Kanan -->
+          <g class="rig-eyes" id="mikaEyes">
+            <ellipse cx="154" cy="158" rx="10" ry="11" fill="#0f172a"/>
+            <circle cx="151" cy="154" r="3.2" fill="#38bdf8"/>
+            <circle cx="157" cy="161" r="1.6" fill="#ffffff"/>
+
+            <ellipse cx="206" cy="158" rx="10" ry="11" fill="#0f172a"/>
+            <circle cx="203" cy="154" r="3.2" fill="#38bdf8"/>
+            <circle cx="209" cy="161" r="1.6" fill="#ffffff"/>
+          </g>
+
+          <!-- Pipi halus -->
+          <ellipse cx="140" cy="176" rx="8" ry="4" fill="#fb7185" opacity="0.22"/>
+          <ellipse cx="220" cy="176" rx="8" ry="4" fill="#fb7185" opacity="0.22"/>
+
+          <!-- Mulut (dinamis via JS lip-sync) -->
+          <ellipse id="mikaMouth" cx="180" cy="194" rx="7" ry="2.2" fill="#be123c"/>
+        </g>
+      </svg>
+
+      <!-- Subtitle / Caption Ucapan Mika -->
+      <div class="speech-caption" id="speechCaption">
+        Halo, aku Mika. Klik mikrofon atau ketik di bawah untuk mulai ngobrol.
+      </div>
+    </div>
+
+    <!-- Floating Holographic Card (Muncul di samping tangan Mika saat presentasi laporan!) -->
+    <aside class="holo-card" id="holoCard" hidden>
+      <div class="holo-head">
+        <div>
+          <span class="holo-tag" id="holoSubtitle">REPORT</span>
+          <h3 id="holoTitle">Laporan Keuanganmu</h3>
+        </div>
+        <button class="icon-btn" id="closeHoloCard" title="Tutup kartu">✕</button>
+      </div>
+      <div class="holo-metrics" id="holoMetrics"></div>
+      <ul class="holo-items" id="holoItems"></ul>
+      <div class="holo-foot">
+        <button class="primary-pill" id="sendHoloToWa">🎮 Kirim ke Discord</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Dock Interaksi Minimalis di Bawah -->
+  <footer class="hud-bottom">
+    <div class="dock-bar">
+      <button class="mic-btn" id="micBtn" title="Bicara ke Mika">
+        <span class="mic-pulse"></span>
+        <span id="micIcon">🎙</span>
+      </button>
+      <input id="quickInput" type="text" maxlength="4000" placeholder="Bicara atau tulis pesan ke Mika... (misal: 'Gimana laporan keuanganmu?')">
+      <button class="send-pill" id="quickSendBtn" title="Kirim">↑</button>
+    </div>
+  </footer>
+</div>
+
+<!-- DRAWER 1: CHAT LOG (Dibuka kalau Mika tidak kedengaran / suasana ramai) -->
+<aside class="drawer" id="chatDrawer" hidden>
+  <div class="drawer-head">
+    <div><b>Percakapan Teks</b><small>Backup log saat suara tidak terdengar</small></div>
+    <div style="display:flex;gap:6px">
+      <select id="provider" class="mini-select"><option value="local">Local</option><option value="teacher">Teacher</option></select>
+      <button class="icon-btn" id="closeChatDrawer">✕</button>
     </div>
   </div>
+  <div class="drawer-scroll" id="chatLog"></div>
+  <div class="drawer-foot">
+    <label class="mini-check"><input type="checkbox" id="collectTraining"> Training opt-in</label>
+    <button class="mini-link" id="newConvBtn">+ Obrolan baru</button>
+  </div>
+</aside>
 
-  <div class="card">
-    <h2>3. Memory Manager</h2>
-    <textarea id="memContent" rows="2" placeholder="Tulis catatan memori..."></textarea>
-    <div class="row">
-      <select id="memScope">
-        <option value="short_term">short_term</option>
-        <option value="long_term">long_term</option>
-      </select>
-      <button id="btnSaveMem">Simpan Memori</button>
-      <button id="btnRefreshMem">Refresh Daftar</button>
+<!-- DRAWER 2: WORKSPACE (Tasks RKS, Finance F&B, Memory, Approvals) -->
+<aside class="drawer wide" id="workspaceDrawer" hidden>
+  <div class="drawer-head">
+    <div class="tabs">
+      <button class="tab active" data-tab="finance">Finance</button>
+      <button class="tab" data-tab="tasks">Tasks</button>
+      <button class="tab" data-tab="memory">Memory</button>
+      <button class="tab" data-tab="approvals">Approvals</button>
+      <button class="tab" data-tab="account">Account</button>
     </div>
-    <div id="memList"></div>
+    <button class="icon-btn" id="closeWorkspaceDrawer">✕</button>
   </div>
 
-  <div class="card">
-    <h2>4. Sandbox Tool & Approval Gate</h2>
-    <div class="row">
-      <select id="toolAction">
-        <option value="write_file">write_file</option>
-        <option value="read_file">read_file</option>
-        <option value="delete_file">delete_file</option>
-      </select>
-      <input id="toolPath" placeholder="Path di workspace (misal: catatan.txt)" value="catatan.txt" />
+  <div class="drawer-scroll">
+    <!-- TAB FINANCE -->
+    <div class="tab-pane active" id="paneFinance">
+      <div class="stat-row-3">
+        <div class="mini-stat"><small>SALDO</small><b id="finBalance">Rp 0</b></div>
+        <div class="mini-stat"><small>MASUK</small><b id="finIncome" class="pos">Rp 0</b></div>
+        <div class="mini-stat"><small>KELUAR</small><b id="finExpense" class="neg">Rp 0</b></div>
+      </div>
+      <div class="mini-form">
+        <div class="row-2">
+          <select id="finType"><option value="income">Pemasukan (+)</option><option value="expense">Pengeluaran (-)</option></select>
+          <input id="finAmount" type="number" min="1" step="500" placeholder="Nominal (Rp)">
+        </div>
+        <div class="row-2">
+          <input id="finCategory" value="Gaji F&B" placeholder="Kategori">
+          <input id="finNote" placeholder="Catatan singkat...">
+        </div>
+        <button class="primary-pill full" id="addFinBtn">+ Catat Transaksi</button>
+      </div>
+      <div id="financeList" class="card-stack"></div>
     </div>
-    <textarea id="toolContent" rows="2" placeholder="Isi file (khusus write_file)..."></textarea>
-    <button id="btnReqApproval">Ajukan Tiket Approval</button>
-    <div id="approvalList"></div>
-  </div>
 
-  <script src="/static/app.js"></script>
+    <!-- TAB TASKS -->
+    <div class="tab-pane" id="paneTasks">
+      <div class="mini-form">
+        <input id="taskTitle" placeholder="Judul tugas RKS / harian...">
+        <div class="row-2">
+          <input id="taskCourse" placeholder="Mata kuliah (misal: RKS)">
+          <select id="taskPriority"><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option><option value="low">Low</option></select>
+        </div>
+        <input id="taskDue" type="datetime-local">
+        <button class="primary-pill full" id="addTaskBtn">+ Tambah Tugas</button>
+      </div>
+      <div id="taskList" class="card-stack"></div>
+    </div>
+
+    <!-- TAB MEMORY -->
+    <div class="tab-pane" id="paneMemory">
+      <div class="mini-form">
+        <textarea id="memoryContent" rows="2" maxlength="500" placeholder="Catatan yang perlu Mika ingat..."></textarea>
+        <div class="row-2">
+          <select id="memoryScope"><option value="short_term">Short-term</option><option value="long_term">Long-term</option></select>
+          <button class="primary-pill" id="saveMemoryBtn">Simpan</button>
+        </div>
+      </div>
+      <div id="memoryList" class="card-stack"></div>
+    </div>
+
+    <!-- TAB APPROVALS -->
+    <div class="tab-pane" id="paneApprovals">
+      <p class="muted-note">Tiket eksekusi file yang membutuhkan izinmu akan muncul di sini.</p>
+      <div id="approvalList" class="card-stack"></div>
+    </div>
+
+    <!-- TAB ACCOUNT -->
+    <div class="tab-pane" id="paneAccount">
+      <div class="mini-form">
+        <b id="profileName">User</b>
+        <p class="muted-note" id="sessionText">Session active</p>
+        <button class="danger-pill full" id="logoutBtn">Sign out</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- CLEAN LOGIN OVERLAY -->
+<section class="auth" id="auth" hidden>
+  <div class="auth-card">
+    <div class="auth-symbol">✳</div>
+    <div class="eyebrow">PRIVATE AI COMPANION</div>
+    <h1 id="authTitle">Welcome back<span>.</span></h1>
+    <p id="authDescription">Sign in to wake Mika up.</p>
+    <form id="authForm">
+      <label>Username<input id="username" autocomplete="username" minlength="3" maxlength="50" required value="admin" placeholder="Your username"></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required placeholder="Your password"></label>
+      <button class="primary-pill full auth-submit" id="authSubmit">Sign in →</button>
+    </form>
+    <button class="auth-switch" id="showSetup">First time here? <b>Create your account</b></button>
+    <div class="auth-message" id="authMessage" role="status"></div>
+  </div>
+</section>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
 </body>
 </html>
+
+
