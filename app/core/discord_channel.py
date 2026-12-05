@@ -1,4 +1,6 @@
-﻿from dotenv import load_dotenv
+﻿from email.mime import message
+
+from dotenv import load_dotenv
 load_dotenv()
 import asyncio
 import os
@@ -9,6 +11,9 @@ from app.core.audit import write_audit_event
 from app.core.tracker import get_finance_summary, list_tasks
 from app.core.voice import build_stage_response
 from app.db.connection import connect_db
+
+_discord_client: Any = None
+_scheduler_task: Any = None
 
 DISCORD_BOT_TOKEN = os.getenv("MIKA_DISCORD_TOKEN", "").strip()
 DISCORD_CHANNEL_ID = int(os.getenv("MIKA_DISCORD_CHANNEL_ID", "0") or "0")
@@ -116,10 +121,10 @@ def _create_discord_client() -> discord.Client:
     async def on_message(message: discord.Message):
         if message.author.bot:
             return
+        if not DISCORD_OWNER_ID or message.author.id != DISCORD_OWNER_ID:
+            return
         if DISCORD_CHANNEL_ID and message.channel.id != DISCORD_CHANNEL_ID:
-            return
-        if DISCORD_OWNER_ID and message.author.id != DISCORD_OWNER_ID:
-            return
+             return
 
         content = (message.content or "").strip()
         if not content:
@@ -133,10 +138,10 @@ def _create_discord_client() -> discord.Client:
                     user_id="default_user",
                     message=content,
                     conversation_id=f"discord-{message.channel.id}",
-                    provider="teacher",
-                allow_teacher_context=True,
+                    provider="local",
+                    allow_teacher_context=False,
                     mode="manual",
-                )
+            )
             except Exception as exc:
                 print(f"[Discord Agent Fallback] {exc}")
                 res = {"reply": ""}
@@ -147,13 +152,14 @@ def _create_discord_client() -> discord.Client:
             await message.channel.send(
                 content=res.get("spoken_text") or None,
                 embed=build_discord_embed(res["card"]),
+                allow_mentions=discord.AllowedMentions.none()
             )
         else:
             reply_text = (res.get("reply") or "").strip()
             if not reply_text or "tidak dapat terhubung" in reply_text.lower():
                 err_info = res.get("_err", "koneksi terputus sementara")
                 reply_text = f"Duh, koneksi ke otak AI-ku lagi kesandung sebentar ({err_info[:80]}). Coba chat lagi ya!"
-            await message.channel.send(reply_text)
+            await message.channel.send(reply_text, allow_mentions=discord.AllowedMentions.none())
 
     return client
 
@@ -170,19 +176,16 @@ async def start_discord_bot() -> None:
 
 
 async def stop_discord_bot() -> None:
-    global _client, _bot_task
-    if _client and not _client.is_closed():
-        await _client.close()
-    if _bot_task:
-        _bot_task.cancel()
+    global _discord_client, _scheduler_task
+    if _scheduler_task and not _scheduler_task.done():
+        _scheduler_task.cancel()
+        _scheduler_task = None
 
-
-
-
-
-
-
-
-
-
-
+    if _discord_client is not None:
+        client = _discord_client
+        _discord_client = None
+        try:
+            if not client.is_closed():
+                await client.close()
+        except Exception:
+            pass

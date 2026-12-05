@@ -18,7 +18,7 @@ def test_n013_memory_isolated_from_system_prompt():
 
     captured_messages = []
 
-    def fake_llm(messages, provider="local"):
+    def fake_llm(messages, provider="local", **kwargs):
         captured_messages.extend(messages)
         return "Halo, ada yang bisa dibantu?"
 

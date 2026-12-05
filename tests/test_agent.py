@@ -8,7 +8,7 @@ def test_agent_creates_approval_and_logs_training(tmp_path):
     db_path = tmp_path / "agent.db"
     init_db(db_path)
 
-    def fake_llm(messages, provider="local"):
+    def fake_llm(messages, provider="local", **kwargs):
         return json.dumps({
             "tool": "write_file",
             "params": {"path": "rencana.txt", "content": "Belajar LoRA fine-tuning"},

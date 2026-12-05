@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -48,7 +49,24 @@ def harden_env_file_permissions(env_path: str | Path = ".env") -> bool:
         return False
 
 
+def _is_test_runtime() -> bool:
+    active_env = os.getenv("ENV", "").strip().lower()
+    mika_env = os.getenv("MIKA_ENV", "").strip().lower()
+    return (
+        active_env == "test"
+        or mika_env == "test"
+        or "PYTEST_CURRENT_TEST" in os.environ
+        or "pytest" in sys.modules
+    )
+
+
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=None if _is_test_runtime() else ".env",
+        env_file_encoding="utf-8",
+        extra="forbid",
+    )
+
     env: Literal["dev", "test", "prod"] = "dev"
     debug: bool = False
     https_enabled: bool = False
@@ -67,7 +85,9 @@ class Settings(BaseSettings):
     teacher_llm_model: str = "meta-llama/llama-3.3-70b-instruct:free"
     teacher_api_key: SecretStr = SecretStr("")
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    mika_discord_token: SecretStr = SecretStr("")
+    mika_discord_channel_id: int = 0
+    mika_discord_owner_id: int = 0
 
     @field_validator("local_llm_url", "teacher_llm_url")
     @classmethod
@@ -129,6 +149,9 @@ class Settings(BaseSettings):
         teacher_val = self.teacher_api_key.get_secret_value().strip()
         if teacher_val:
             secrets_list.append(teacher_val)
+        discord_val = self.mika_discord_token.get_secret_value().strip()
+        if discord_val:
+            secrets_list.append(discord_val)
         return secrets_list
 
     @model_validator(mode="after")
@@ -175,10 +198,14 @@ class Settings(BaseSettings):
 
 
 def load_settings(env_file: str | None = ".env") -> Settings:
-    """Memuat Settings; saat ENV=test otomatis mengabaikan file .env lokal."""
+    """Memuat Settings; saat ENV=test atau pytest otomatis mengabaikan file .env lokal."""
     active_env = os.getenv("ENV", "").strip().lower()
     if active_env == "test":
+        os.environ.pop("TEACHER_API_KEY", None)
         return Settings(_env_file=None)
+    if _is_test_runtime():
+        os.environ.pop("TEACHER_API_KEY", None)
+        return Settings(_env_file=None, env="test", db_path="mika_isolated.db")
     return Settings(_env_file=env_file)
 
 

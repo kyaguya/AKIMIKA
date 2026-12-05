@@ -9,7 +9,7 @@ from app.core.api.v1 import tracker as tracker_api
 from app.core.api.v1 import voice as voice_api
 from app.core.api.v1 import discord_bot as discord_api
 from app.core.api.v1 import whatsapp as whatsapp_api
-from app.core.config import settings
+from app.core.config import _is_test_runtime, settings
 from app.core.discord_channel import start_discord_bot, stop_discord_bot
 from app.core.host_guard import host_guard
 from app.core.memory import purge_expired_memories
@@ -43,9 +43,11 @@ async def lifespan(app: FastAPI):
         purge_old_login_attempts(conn)
     finally:
         conn.close()
-    await start_discord_bot()
+    if not _is_test_runtime():
+        await start_discord_bot()
     yield
-    await stop_discord_bot()
+    if not _is_test_runtime():
+        await stop_discord_bot()
 
 
 def create_app(*, skip_init_db: bool = False) -> FastAPI:

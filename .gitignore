@@ -1,23 +1,13 @@
-# Python & Virtual Environment
+.venv/
 __pycache__/
 *.py[cod]
-*$py.class
-.venv/
-venv/
-ENV/
-
-# Environment variables & secrets
+.pytest_cache/
+.ruff_cache/
 .env
-
-# Database lokal
 *.db
-*.sqlite
-*.sqlite3
-
-# IDE & OS specific
-.vscode/
-.idea/
-Thumbs.db
-Desktop.ini
-
-wa-bridge/node_modules/logs/
+*.db-wal
+*.db-shm
+logs/
+workspace/
+wa-bridge/node_modules/
+wa-bridge/auth_info/
