@@ -72,3 +72,21 @@ def test_audit_bridge_feeds_soc_and_self_audit_runs(tmp_path: Path):
 
     findings = run_runtime_self_audit()
     assert any(item["check"] == "audit_log_directory" and item["status"] == "PASS" for item in findings)
+
+
+def test_soc_alert_hook_fires_on_incident():
+    triggered: list[str] = []
+    engine = SOCResponder(window_seconds=60, quarantine_threshold=50)
+    engine.register_alert_hook(lambda inc: triggered.append(inc.incident_id))
+
+    incident = engine.ingest(
+        SecurityEvent(
+            source="discord",
+            event_type="unauthorized_dm",
+            actor_id="discord:999999",
+            channel="discord",
+            severity=ThreatSeverity.HIGH,
+        )
+    )
+    assert incident is not None
+    assert triggered == [incident.incident_id]

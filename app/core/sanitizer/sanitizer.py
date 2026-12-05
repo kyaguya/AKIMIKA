@@ -146,3 +146,36 @@ def safe_insert(
     conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(row.values()))
     conn.commit()
     return True
+
+def log_sanitizer_event(
+    audit_log_path: str | Path,
+    field_name: str,
+    result: SanitizeResult,
+    channel: str = "api",
+    actor_id: str = "anonymous",
+) -> None:
+    """Catat metadata penolakan ke JSON Lines dan teruskan sinyal exfiltration ke SOC."""
+    event = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "field": field_name,
+        "reasons": result.reasons,
+    }
+    log_file = Path(audit_log_path)
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(event) + "\n")
+
+    from app.SOC.model import SecurityEvent, ThreatSeverity
+    from app.SOC.responder import soc_responder
+
+    is_pattern = any("pattern_match:" in r for r in result.reasons)
+    soc_responder.ingest(
+        SecurityEvent(
+            source="sanitizer",
+            event_type="secret_exfiltration" if is_pattern else "high_entropy_payload",
+            actor_id=actor_id,
+            channel=channel,
+            severity=ThreatSeverity.CRITICAL if is_pattern else ThreatSeverity.MEDIUM,
+            details={"field": field_name, "reasons": result.reasons},
+        )
+    )

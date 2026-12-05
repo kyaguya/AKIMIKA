@@ -2,6 +2,7 @@
 import time
 import uuid
 from collections import defaultdict, deque
+from collections.abc import Callable
 from datetime import datetime, timezone
 from threading import Lock
 from app.SOC.model import (
@@ -37,6 +38,11 @@ class SOCResponder:
         self._locked_channels: set[str] = set()
         self._incidents: deque[IncidentRecord] = deque(maxlen=200)
         self._recent_events: deque[SecurityEvent] = deque(maxlen=500)
+        self._alert_hooks: list[Callable[[IncidentRecord], None]] = []
+
+    def register_alert_hook(self, hook: Callable[[IncidentRecord], None]) -> None:
+        with self._lock:
+            self._alert_hooks.append(hook)
 
     def ingest(self, event: SecurityEvent) -> IncidentRecord | None:
         """Terima event keamanan, hitung akumulasi skor dalam sliding window, dan terapkan containment."""
@@ -98,6 +104,11 @@ class SOCResponder:
             expires_at=expires_at,
         )
         self._incidents.append(incident)
+        for hook in list(self._alert_hooks):
+            try:
+                hook(incident)
+            except Exception:
+                pass
         return incident
 
     def is_actor_quarantined(self, actor_id: str) -> bool:
