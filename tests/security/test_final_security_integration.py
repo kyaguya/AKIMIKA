@@ -163,7 +163,7 @@ def test_int_02_approval_lifecycle_and_tool_execution(isolated_env, tmp_path):
 
 def test_int_03_04_filesystem_boundary_sanitizer_and_egress_redaction(isolated_env, tmp_path):
     """INT-03 & INT-04: Boundary workspace, sanitizer anti-secret, dan audit redaction bekerja selaras."""
-    leaked_key = "sk-or-v1-a9X7kLm2Qp8Zr4Vw9Ty3Bn6Hj5Kd8Fg2"
+    leaked_key = "sk-or-v1-a9X7kLm2Qp8Zr4Vw9Ty3Bn6Hj5Kd8Fg2" # gitleaks:allow
     res = scan_text(f"Simpan kunci rahasiaku: {leaked_key}")
     assert res.is_clean is False
 

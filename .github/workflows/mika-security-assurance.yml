@@ -86,8 +86,7 @@ jobs:
           MIKA_WA_BRIDGE_TOKEN: "test-ci-only-non-default-token-9981"
           TEACHER_API_KEY: "sk-test-ci-dummy"
         run: |
-          pytest -v --tb=short --junitxml=audit_reports/pytest.xml | tee audit_reports/pytest.log
-          echo "PYTEST_EXIT=${PIPESTATUS[0]}" >> $GITHUB_ENV
+          python -m pytest -v --tb=short --junitxml=audit_reports/pytest.xml | tee audit_reports/pytest.log
 
       # 7. L2 — Mika Security Analyst (Aggregate & Evaluate Gate)
       - name: L2 — Run Mika Audit Analyzer
