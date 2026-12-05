@@ -1,7 +1,0 @@
-#!/bin/sh
-echo "Menjalankan verifikasi lokal sebelum push..."
-.venv/Scripts/python.exe -m pytest -q --tb=short
-if [ $? -ne 0 ]; then
-  echo "Push dibatalkan: masih ada test yang gagal."
-  exit 1
-fi

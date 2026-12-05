@@ -12,3 +12,5 @@ workspace/
 wa-bridge/node_modules/
 wa-bridge/auth_info/
 audit_reports/
+
+.venv/
