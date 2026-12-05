@@ -1,13 +1,15 @@
-﻿import os
+﻿import json
+import os
 import random
 import sqlite3
-from datetime import datetime
 from typing import Any
 from urllib import request as urllib_request
-import json
 from app.core.audit import write_audit_event
+from app.core.sanitizer.sanitizer import scan_text
 from app.core.tracker import generate_daily_briefing, get_finance_summary, list_tasks
 from app.core.voice import build_stage_response
+from app.SOC.model import SecurityEvent, ThreatSeverity
+from app.SOC.responder import soc_responder
 
 WA_BRIDGE_URL = os.getenv("MIKA_WA_BRIDGE_URL", "http://127.0.0.1:3100")
 WA_BRIDGE_TOKEN = os.getenv("MIKA_WA_BRIDGE_TOKEN", "mika-local-wa-secret-token")
@@ -15,7 +17,23 @@ WA_OWNER_JID = os.getenv("MIKA_WA_OWNER_JID", "")
 
 
 def send_whatsapp_message(text: str, to_jid: str | None = None) -> dict[str, Any]:
-    """Kirim pesan teks ke layanan lokal Node.js wa-bridge."""
+    """Kirim pesan teks ke layanan lokal Node.js wa-bridge setelah lolos pemeriksaan SOC."""
+    if soc_responder.is_channel_locked("whatsapp"):
+        raise RuntimeError("Channel WhatsApp sedang dalam mode lockdown oleh Mika SOC.")
+
+    if not scan_text(text).is_clean:
+        soc_responder.ingest(
+            SecurityEvent(
+                source="whatsapp_outbound",
+                event_type="secret_exfiltration",
+                actor_id="system",
+                channel="whatsapp",
+                severity=ThreatSeverity.CRITICAL,
+                details={"reason": "outbound_secret_detected"},
+            )
+        )
+        raise ValueError("Pengiriman diblokir oleh Mika SOC karena terdeteksi potensi kebocoran secret.")
+
     target = (to_jid or WA_OWNER_JID).strip()
     if not target:
         raise ValueError("Nomor/JID WhatsApp tujuan belum diatur (MIKA_WA_OWNER_JID).")
@@ -58,7 +76,7 @@ def format_card_for_whatsapp(card: dict[str, Any]) -> str:
 
 def compose_proactive_message(conn: sqlite3.Connection, user_id: str = "default_user") -> str:
     """Susun pesan sapaan / pengingat proaktif Mika berdasarkan tugas & tabungan."""
-    brief = generate_daily_briefing(conn, user_id=user_id)
+    generate_daily_briefing(conn, user_id=user_id)
     fin = get_finance_summary(conn, user_id=user_id, limit=3)
     tasks = list_tasks(conn, user_id=user_id, status="pending", limit=3)
 
@@ -84,7 +102,20 @@ def handle_incoming_whatsapp(
     text: str,
     user_id: str = "default_user",
 ) -> str:
-    """Proses pesan masuk dari WhatsApp melalui otak Mika."""
+    """Proses pesan masuk dari WhatsApp melalui otak Mika dengan penjagaan SOC."""
+    actor_id = f"wa:{sender_jid}"
+
+    if soc_responder.is_channel_locked("whatsapp") or soc_responder.is_actor_quarantined(actor_id):
+        return "🛡️ Channel WhatsApp sedang dibatasi sementara oleh Mika SOC."
+
+    if WA_OWNER_JID and sender_jid.strip() != WA_OWNER_JID.strip():
+        write_audit_event(
+            "channel.whatsapp_in",
+            "denied",
+            {"user_id": actor_id, "channel": "whatsapp"},
+        )
+        return "Akses ditolak."
+
     write_audit_event("channel.whatsapp_in", "received", {"from": sender_jid[:12] + "***"})
     res = build_stage_response(
         conn=conn,
@@ -94,6 +125,23 @@ def handle_incoming_whatsapp(
         provider="local",
         mode="manual",
     )
-    if res.get("card"):
-        return format_card_for_whatsapp(res["card"])
-    return res.get("reply") or res.get("spoken_text") or "Siap, pesanmu sudah diterima Mika!"
+    reply_text = (
+        format_card_for_whatsapp(res["card"])
+        if res.get("card")
+        else (res.get("reply") or res.get("spoken_text") or "Siap, pesanmu sudah diterima Mika!")
+    )
+
+    if not scan_text(reply_text).is_clean:
+        soc_responder.ingest(
+            SecurityEvent(
+                source="whatsapp_outbound",
+                event_type="secret_exfiltration",
+                actor_id=actor_id,
+                channel="whatsapp",
+                severity=ThreatSeverity.CRITICAL,
+                details={"reason": "outbound_secret_detected"},
+            )
+        )
+        return "🛡️ Respons diblokir otomatis oleh Mika SOC karena terdeteksi potensi kebocoran kredensial."
+
+    return reply_text

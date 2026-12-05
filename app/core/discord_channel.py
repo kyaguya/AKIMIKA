@@ -1,14 +1,19 @@
 ﻿from dotenv import load_dotenv
 load_dotenv()
+
 import asyncio
 import os
 import random
+from datetime import datetime, timedelta, timezone
 from typing import Any
 import discord
 from app.core.audit import write_audit_event
+from app.core.sanitizer.sanitizer import scan_text
 from app.core.tracker import get_finance_summary, list_tasks
 from app.core.voice import build_stage_response
 from app.db.connection import connect_db
+from app.SOC.model import IncidentRecord, SecurityEvent, ThreatSeverity
+from app.SOC.responder import soc_responder
 
 DISCORD_BOT_TOKEN = os.getenv("MIKA_DISCORD_TOKEN", "").strip()
 DISCORD_CHANNEL_ID = int(os.getenv("MIKA_DISCORD_CHANNEL_ID", "0") or "0")
@@ -16,8 +21,6 @@ DISCORD_OWNER_ID = int(os.getenv("MIKA_DISCORD_OWNER_ID", "0") or "0")
 
 _client: discord.Client | None = None
 _bot_task: asyncio.Task | None = None
-from datetime import datetime, timezone, timedelta
-
 _scheduler_task: asyncio.Task | None = None
 WIB = timezone(timedelta(hours=7))
 
@@ -116,9 +119,23 @@ def _create_discord_client() -> discord.Client:
     async def on_message(message: discord.Message):
         if message.author.bot:
             return
-        if DISCORD_CHANNEL_ID and message.channel.id != DISCORD_CHANNEL_ID:
+
+        actor_id = f"discord:{message.author.id}"
+
+        # 1. Blokir jika channel Discord dalam mode lockdown atau pengirim dikarantina
+        if soc_responder.is_channel_locked("discord") or soc_responder.is_actor_quarantined(actor_id):
             return
-        if DISCORD_OWNER_ID and message.author.id != DISCORD_OWNER_ID:
+
+        # 2. Catat percobaan akses tidak sah dari non-owner ke SOC
+        if not DISCORD_OWNER_ID or message.author.id != DISCORD_OWNER_ID:
+            write_audit_event(
+                "channel.discord_in",
+                "denied",
+                {"user_id": actor_id, "channel": "discord", "channel_id": str(message.channel.id)},
+            )
+            return
+
+        if DISCORD_CHANNEL_ID and message.channel.id != DISCORD_CHANNEL_ID:
             return
 
         content = (message.content or "").strip()
@@ -133,8 +150,8 @@ def _create_discord_client() -> discord.Client:
                     user_id="default_user",
                     message=content,
                     conversation_id=f"discord-{message.channel.id}",
-                    provider="teacher",
-                allow_teacher_context=True,
+                    provider="local",
+                    allow_teacher_context=False,
                     mode="manual",
                 )
             except Exception as exc:
@@ -147,42 +164,91 @@ def _create_discord_client() -> discord.Client:
             await message.channel.send(
                 content=res.get("spoken_text") or None,
                 embed=build_discord_embed(res["card"]),
+                allow_mentions=discord.AllowedMentions.none(),
             )
         else:
             reply_text = (res.get("reply") or "").strip()
             if not reply_text or "tidak dapat terhubung" in reply_text.lower():
                 err_info = res.get("_err", "koneksi terputus sementara")
                 reply_text = f"Duh, koneksi ke otak AI-ku lagi kesandung sebentar ({err_info[:80]}). Coba chat lagi ya!"
-            await message.channel.send(reply_text)
+
+            if not scan_text(reply_text).is_clean:
+                soc_responder.ingest(
+                    SecurityEvent(
+                        source="discord_outbound",
+                        event_type="secret_exfiltration",
+                        actor_id=actor_id,
+                        channel="discord",
+                        severity=ThreatSeverity.CRITICAL,
+                        details={"reason": "outbound_secret_detected"},
+                    )
+                )
+                await message.channel.send(
+                    "🛡️ **[Mika SOC]** Respons diblokir otomatis karena terdeteksi potensi kebocoran kredensial."
+                )
+                return
+
+            await message.channel.send(reply_text, allow_mentions=discord.AllowedMentions.none())
 
     return client
 
 
 async def start_discord_bot() -> None:
     """Jalankan bot Discord di background jika token tersedia."""
-    global _client, _bot_task
+    global _client, _bot_task, _scheduler_task
     if not DISCORD_BOT_TOKEN:
         return
     _client = _create_discord_client()
     _bot_task = asyncio.create_task(_client.start(DISCORD_BOT_TOKEN))
-    global _scheduler_task
     _scheduler_task = asyncio.create_task(_proactive_loop())
 
 
 async def stop_discord_bot() -> None:
-    global _client, _bot_task
-    if _client and not _client.is_closed():
-        await _client.close()
-    if _bot_task:
-        _bot_task.cancel()
+    global _client, _bot_task, _scheduler_task
+    if _scheduler_task and not _scheduler_task.done():
+        _scheduler_task.cancel()
+        _scheduler_task = None
+
+    if _client is not None:
+        client = _client
+        _client = None
+        try:
+            if not client.is_closed():
+                await client.close()
+        except Exception:
+            pass
 
 
+async def send_soc_owner_alert(incident: IncidentRecord) -> None:
+    """Kirim DM peringatan SOC ke DISCORD_OWNER_ID saat terjadi insiden kritikal/karantina."""
+    if not _client or not _client.is_ready() or not DISCORD_OWNER_ID:
+        return
+    try:
+        owner = _client.get_user(DISCORD_OWNER_ID) or await _client.fetch_user(DISCORD_OWNER_ID)
+        embed = discord.Embed(
+            title=f"🚨 Mika SOC Alert — {incident.incident_id}",
+            description=f"Tindakan otomatis: **{incident.action_taken.value.upper()}**",
+            color=0xEF4444,
+        )
+        embed.add_field(name="Actor", value=f"`{incident.actor_id}`", inline=True)
+        embed.add_field(name="Channel", value=f"`{incident.channel}`", inline=True)
+        embed.add_field(name="Risk Score", value=str(incident.total_risk_score), inline=True)
+        embed.add_field(
+            name="Trigger Events",
+            value=", ".join(incident.trigger_events[-5:]) or "-",
+            inline=False,
+        )
+        await owner.send(embed=embed)
+    except Exception:
+        pass
 
 
+def _schedule_soc_alert(incident: IncidentRecord) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(send_soc_owner_alert(incident))
+    except RuntimeError:
+        pass
 
 
-
-
-
-
-
+soc_responder.register_alert_hook(_schedule_soc_alert)

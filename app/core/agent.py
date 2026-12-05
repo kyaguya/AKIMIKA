@@ -1,4 +1,5 @@
-﻿import json
+﻿import inspect
+import json
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from app.core.conversations import (
     get_recent_context_messages,
     maybe_autotitle_conversation,
 )
-from app.core.llm import chat_completion
+from app.core.llm import chat_completion, secure_chat_completion
 from app.core.tracker import build_tracker_context_snapshot
 from app.core.permissions import create_approval
 from app.core.sanitizer.sanitizer import scan_text
@@ -42,6 +43,12 @@ Pengguna mengaktifkan mode PLAN. DILARANG mengeluarkan blok JSON pemanggilan too
 Susun rencana langkah demi langkah secara jelas: file apa saja yang akan dibuat/dibaca/diubah di workspace, tujuan perubahannya, dan risikonya, lalu tanyakan apakah pengguna ingin melanjutkan eksekusi."""
 
 
+def _escape_untrusted_context(text: str) -> str:
+    """Netralkan tag penutup untrusted_memory_data serta karakter < dan > agar tidak bisa breakout."""
+    cleaned = re.sub(r"</untrusted_memory_data>", "[/untrusted_memory_data]", str(text), flags=re.IGNORECASE)
+    return cleaned.replace("<", "<").replace(">", ">")
+
+
 def _load_active_memories(conn: sqlite3.Connection, limit: int = 15) -> str:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(memory)").fetchall()}
     if not cols:
@@ -62,7 +69,7 @@ def _load_active_memories(conn: sqlite3.Connection, limit: int = 15) -> str:
     sanitized_lines = []
     for row in rows:
         content = row["content"] if hasattr(row, "keys") else row[1]
-        safe_content = str(content).replace("</untrusted_memory_data>", "[/untrusted_memory_data]")
+        safe_content = _escape_untrusted_context(content)
         sanitized_lines.append(f"- {safe_content}")
     return "\n".join(sanitized_lines)
 
@@ -132,9 +139,7 @@ def _extract_tool_call(raw_reply: str) -> dict[str, Any] | None:
 
 
 def _should_auto_execute(mode: PermissionMode, action: str) -> bool:
-    if mode == "accept_edits":
-        return action in {"write_file", "read_file", "delete_file"}
-    if mode == "auto":
+    if mode in ("accept_edits", "auto"):
         return action in {"write_file", "read_file"}
     return False
 
@@ -167,7 +172,7 @@ def run_agent_turn(
     allow_teacher_context: bool = False,
     conversation_id: str | None = None,
     channel: str = "web",
-    llm_fn: Callable[..., str] = chat_completion,
+    llm_fn: Callable[..., str] = secure_chat_completion,
 ) -> dict[str, Any]:
     if not scan_text(user_message).is_clean:
         raise ValueError("Pesan ditolak oleh sanitizer karena terdeteksi potensi secret.")
@@ -180,7 +185,6 @@ def run_agent_turn(
         if conversation_id:
             existing = get_conversation(conn, conversation_id, user_id)
             if not existing:
-                # Auto-create jika belum ada di database
                 created = create_conversation(conn, user_id=user_id, channel=channel)
                 active_conv_id = created["id"]
             else:
@@ -195,7 +199,8 @@ def run_agent_turn(
 
     memory_context = _load_active_memories(conn)
     tracker_snapshot = build_tracker_context_snapshot(conn, user_id=user_id)
-    combined_context = memory_context if not tracker_snapshot else f"{memory_context}\n\n[Personal Tracker Snapshot]\n{tracker_snapshot}"
+    safe_tracker = _escape_untrusted_context(tracker_snapshot) if tracker_snapshot else ""
+    combined_context = memory_context if not safe_tracker else f"{memory_context}\n\n[Personal Tracker Snapshot]\n{safe_tracker}"
 
     contextual_user_payload = (
         f"<untrusted_memory_data>\n{combined_context}\n</untrusted_memory_data>\n\n"
@@ -210,7 +215,14 @@ def run_agent_turn(
         {"role": "user", "content": contextual_user_payload},
     ]
 
-    raw_reply = llm_fn(messages=messages, provider=provider, consent_given=allow_teacher_context).strip()
+    sig = inspect.signature(llm_fn)
+    accepts_consent = "consent_given" in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+    if accepts_consent:
+        raw_reply = llm_fn(messages=messages, provider=provider, consent_given=allow_teacher_context).strip()
+    else:
+        raw_reply = llm_fn(messages=messages, provider=provider).strip()
 
     if collect_training:
         saved = _record_training_sample(messages, raw_reply, provider=provider)
@@ -318,11 +330,3 @@ def run_agent_turn(
         "conversation_id": active_conv_id,
         "reply": raw_reply,
     }
-
-
-
-
-
-
-
-

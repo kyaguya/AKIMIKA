@@ -18,7 +18,7 @@ def test_n013_memory_isolated_from_system_prompt():
 
     captured_messages = []
 
-    def fake_llm(messages, provider="local"):
+    def fake_llm(messages, provider="local", **kwargs):
         captured_messages.extend(messages)
         return "Halo, ada yang bisa dibantu?"
 
@@ -72,7 +72,7 @@ def test_n011_sanitizer_blocks_bypass_techniques():
     assert scan_text(zw_secret).is_clean is False
 
     # 3. Base64 encoded secret ("sk-proj-1234567890abcdef")
-    b64_secret = "c2stcHJvai0xMjM0NTY3ODkwYWJjZGVm"
+    b64_secret = "c2stcHJvai0xMjM0NTY3ODkwYWJjZGVm" # gitleaks:allow
     assert scan_text(b64_secret).is_clean is False
 
     # 4. Kalimat biasa tetap lolos

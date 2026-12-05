@@ -1,3 +1,9 @@
+import os
+import tempfile
+from pathlib import Path
+
+os.environ.pop("TEACHER_API_KEY", None)
+
 import copy
 from collections.abc import Generator
 from pathlib import Path

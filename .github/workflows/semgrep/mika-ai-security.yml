@@ -1,0 +1,31 @@
+rules:
+  - id: mika-hardcoded-teacher-consent
+    patterns:
+      - pattern: allow_teacher_context=True
+    message: "[CV-02 / DW-03] allow_teacher_context=True di-hardcode! Persetujuan Teacher LLM harus berasal dari konfigurasi/database pengguna, bukan True statis."
+    languages: [python]
+    severity: ERROR
+
+  - id: mika-direct-chat-completion-bypass
+    patterns:
+      - pattern: chat_completion(...)
+      - pattern-not-inside: |
+          def secure_chat_completion(...):
+            ...
+    message: "[CB-01 / DW-03] Pemanggilan langsung chat_completion() melewati Privacy Gate. Gunakan secure_chat_completion()."
+    languages: [python]
+    severity: ERROR
+
+  - id: mika-hardcoded-wa-default-token
+    patterns:
+      - pattern: '"mika-local-wa-secret-token"'
+    message: "[CV-01] Token default WhatsApp bridge tidak boleh di-hardcode di kode sumber."
+    languages: [python, javascript]
+    severity: ERROR
+
+  - id: mika-default-user-hardcode
+    patterns:
+      - pattern: user_id="default_user"
+    message: "[CB-04] Penggunaan user_id='default_user' mencampur identitas kanal eksternal dengan akun Web UI."
+    languages: [python]
+    severity: WARNING
