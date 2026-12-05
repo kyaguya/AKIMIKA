@@ -1,4 +1,5 @@
 # app/SOC/responder.py
+import json
 import time
 import uuid
 from collections import defaultdict, deque
@@ -28,10 +29,12 @@ class SOCResponder:
         window_seconds: int = 120,
         quarantine_threshold: int = 75,
         quarantine_duration_seconds: int = 600,
+        persist_to_db: bool = True,
     ) -> None:
         self.window_seconds = window_seconds
         self.quarantine_threshold = quarantine_threshold
         self.quarantine_duration_seconds = quarantine_duration_seconds
+        self.persist_to_db = persist_to_db
         self._lock = Lock()
         self._actor_events: dict[str, deque[tuple[float, SecurityEvent]]] = defaultdict(deque)
         self._quarantined_actors: dict[str, float] = {}
@@ -44,6 +47,76 @@ class SOCResponder:
         with self._lock:
             self._alert_hooks.append(hook)
 
+    def load_state_from_db(self) -> None:
+        """Muat ulang channel yang terkunci & insiden terakhir dari SQLite saat startup."""
+        if not self.persist_to_db:
+            return
+        try:
+            from app.db.connection import connect_db
+
+            conn = connect_db()
+            try:
+                rows = conn.execute("SELECT channel FROM soc_locked_channels;").fetchall()
+                with self._lock:
+                    for row in rows:
+                        self._locked_channels.add(str(row[0]))
+
+                inc_rows = conn.execute(
+                    "SELECT incident_id, created_at, actor_id, channel, total_risk_score, trigger_events, action_taken "
+                    "FROM soc_incidents ORDER BY created_at DESC LIMIT 50;"
+                ).fetchall()
+                with self._lock:
+                    self._incidents.clear()
+                    for r in reversed(inc_rows):
+                        self._incidents.append(
+                            IncidentRecord(
+                                incident_id=r[0],
+                                created_at=r[1],
+                                actor_id=r[2],
+                                channel=r[3],
+                                total_risk_score=int(r[4]),
+                                trigger_events=json.loads(r[5]),
+                                action_taken=ContainmentAction(r[6]),
+                            )
+                        )
+            finally:
+                conn.close()
+        except Exception:
+            pass
+
+    def _persist_incident(self, incident: IncidentRecord) -> None:
+        if not self.persist_to_db:
+            return
+        try:
+            from app.db.connection import connect_db
+
+            conn = connect_db()
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO soc_incidents "
+                    "(incident_id, created_at, actor_id, channel, total_risk_score, trigger_events, action_taken) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?);",
+                    (
+                        incident.incident_id,
+                        incident.created_at,
+                        incident.actor_id,
+                        incident.channel,
+                        incident.total_risk_score,
+                        json.dumps(incident.trigger_events),
+                        incident.action_taken.value,
+                    ),
+                )
+                if incident.action_taken == ContainmentAction.LOCKDOWN_CHANNEL:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO soc_locked_channels (channel, locked_at, reason) VALUES (?, ?, ?);",
+                        (incident.channel, incident.created_at, incident.incident_id),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            pass
+
     def ingest(self, event: SecurityEvent) -> IncidentRecord | None:
         """Terima event keamanan, hitung akumulasi skor dalam sliding window, dan terapkan containment."""
         now = time.monotonic()
@@ -55,7 +128,6 @@ class SOCResponder:
             bucket = self._actor_events[event.actor_id]
             bucket.append((now, event))
 
-            # Buang event di luar jendela waktu (sliding window)
             cutoff = now - self.window_seconds
             while bucket and bucket[0][0] < cutoff:
                 bucket.popleft()
@@ -104,6 +176,7 @@ class SOCResponder:
             expires_at=expires_at,
         )
         self._incidents.append(incident)
+        self._persist_incident(incident)
         for hook in list(self._alert_hooks):
             try:
                 hook(incident)
@@ -131,11 +204,24 @@ class SOCResponder:
             return self._quarantined_actors.pop(actor_id, None) is not None
 
     def unlock_channel(self, channel: str) -> bool:
+        removed = False
         with self._lock:
             if channel in self._locked_channels:
                 self._locked_channels.remove(channel)
-                return True
-            return False
+                removed = True
+        if removed and self.persist_to_db:
+            try:
+                from app.db.connection import connect_db
+
+                conn = connect_db()
+                try:
+                    conn.execute("DELETE FROM soc_locked_channels WHERE channel = ?;", (channel,))
+                    conn.commit()
+                finally:
+                    conn.close()
+            except Exception:
+                pass
+        return removed
 
     def get_status_snapshot(self) -> dict:
         now = time.monotonic()

@@ -18,6 +18,8 @@ REQUIRED_TABLES = {
     "schema_migrations",
     "conversations",
     "messages", "tasks", "finance_transactions",
+    "soc_incidents",
+    "soc_locked_channels",
 }
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 
