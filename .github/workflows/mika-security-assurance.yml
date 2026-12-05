@@ -45,16 +45,13 @@ jobs:
         continue-on-error: true
         run: ruff check app/ tests/ --output-format=json > audit_reports/ruff.json || true
 
-      # 2. Secret Scanning (Gitleaks)
+      # 2. Secret Scanning (Gitleaks CLI - Gratis tanpa License)
       - name: Run Gitleaks Secret Scan
         id: gitleaks
         continue-on-error: true
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
-        with:
-          args: detect --source . --report-format json --report-path audit_reports/gitleaks.json --exit-code 0
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --report-format json --report-path audit_reports/gitleaks.json --exit-code 0
 
       # 3. SAST Python (Bandit)
       - name: Run Bandit SAST
